@@ -1,0 +1,155 @@
+// Shared avatar contract.
+//
+// Every model type (built-in, VRM, MMD, glTF) is wrapped in an Avatar that
+// accepts the same thing: a Pose expressed on a *normalized humanoid* —
+// T-pose at rest, bone axes aligned with the model (+Y up, +Z forward,
+// character's left = +X), and height scaled to 1 unit with the feet at y = 0.
+// The animator only ever talks to this normalized rig, which is what makes
+// models swappable.
+import * as THREE from 'three';
+
+// Parent-before-child order.
+export const BONES = [
+  'hips', 'spine', 'chest', 'neck', 'head',
+  'leftUpperArm', 'leftLowerArm', 'leftHand',
+  'rightUpperArm', 'rightLowerArm', 'rightHand',
+  'leftUpperLeg', 'leftLowerLeg', 'leftFoot',
+  'rightUpperLeg', 'rightLowerLeg', 'rightFoot',
+];
+
+export const PARENT = {
+  spine: 'hips', chest: 'spine', neck: 'chest', head: 'neck',
+  leftUpperArm: 'chest', leftLowerArm: 'leftUpperArm', leftHand: 'leftLowerArm',
+  rightUpperArm: 'chest', rightLowerArm: 'rightUpperArm', rightHand: 'rightLowerArm',
+  leftUpperLeg: 'hips', leftLowerLeg: 'leftUpperLeg', leftFoot: 'leftLowerLeg',
+  rightUpperLeg: 'hips', rightLowerLeg: 'rightUpperLeg', rightFoot: 'rightLowerLeg',
+};
+
+export const EXPRESSIONS = ['blink', 'joy', 'surprised', 'sleepy', 'smug', 'mouth'];
+
+export class Pose {
+  constructor() {
+    this.q = {};
+    for (const b of BONES) this.q[b] = new THREE.Quaternion();
+    this.hips = new THREE.Vector3(); // offset from rest, in body heights
+    this.expr = {};
+    for (const e of EXPRESSIONS) this.expr[e] = 0;
+  }
+
+  reset() {
+    for (const b of BONES) this.q[b].identity();
+    this.hips.set(0, 0, 0);
+    for (const e of EXPRESSIONS) this.expr[e] = 0;
+    return this;
+  }
+
+  copy(p) {
+    for (const b of BONES) this.q[b].copy(p.q[b]);
+    this.hips.copy(p.hips);
+    for (const e of EXPRESSIONS) this.expr[e] = p.expr[e];
+    return this;
+  }
+
+  lerpPoses(a, b, t) {
+    for (const k of BONES) this.q[k].slerpQuaternions(a.q[k], b.q[k], t);
+    this.hips.lerpVectors(a.hips, b.hips, t);
+    for (const e of EXPRESSIONS) this.expr[e] = a.expr[e] + (b.expr[e] - a.expr[e]) * t;
+    return this;
+  }
+}
+
+// Proportions the animator needs (all in body heights). Chibi-ish defaults.
+export function defaultMetrics() {
+  return {
+    hipsY: 0.5, upperLeg: 0.23, lowerLeg: 0.23, ankleY: 0.05,
+    headY: 0.85, shoulderY: 0.78, arm: 0.3,
+  };
+}
+
+// Derive metrics from rest-pose joint positions (already in normalized space).
+export function metricsFromJoints(get) {
+  const m = defaultMetrics();
+  const p = (name) => get(name);
+  const hips = p('hips');
+  const ul = p('leftUpperLeg') || p('rightUpperLeg');
+  const ll = p('leftLowerLeg') || p('rightLowerLeg');
+  const ft = p('leftFoot') || p('rightFoot');
+  const head = p('head');
+  const ua = p('leftUpperArm') || p('rightUpperArm');
+  const la = p('leftLowerArm') || p('rightLowerArm');
+  const hand = p('leftHand') || p('rightHand');
+  if (hips) m.hipsY = hips.y;
+  if (ul && ll) m.upperLeg = ul.distanceTo(ll);
+  if (ll && ft) m.lowerLeg = ll.distanceTo(ft);
+  if (ft) m.ankleY = Math.max(0.01, ft.y);
+  if (ul) m.legTopY = ul.y;
+  if (head) m.headY = head.y;
+  if (ua) m.shoulderY = ua.y;
+  if (ua && la && hand) m.arm = ua.distanceTo(la) + la.distanceTo(hand);
+  if (m.legTopY === undefined) m.legTopY = m.hipsY;
+  return m;
+}
+
+export class Avatar {
+  constructor() {
+    this.root = new THREE.Group();
+    this.kind = 'base';
+    this.label = '';
+    this.humanoid = true;
+    this.metrics = defaultMetrics();
+    this.wantsOutline = true;
+  }
+
+  /** @param {Pose} pose */
+  applyPose(pose) {} // eslint-disable-line no-unused-vars
+
+  setYaw(yaw) { this.root.rotation.y = yaw; }
+
+  /** World-space point the eyes should follow (optional). */
+  setLookTarget(point) {} // eslint-disable-line no-unused-vars
+
+  /** Writes the world position of a humanoid bone; false when unavailable. */
+  boneWorldPosition(name, out) { return false; } // eslint-disable-line no-unused-vars
+
+  /** Options: { physics: boolean } */
+  setOptions(options) {} // eslint-disable-line no-unused-vars
+
+  update(dt) {} // eslint-disable-line no-unused-vars
+
+  dispose() { disposeObject(this.root); }
+}
+
+export function disposeObject(root) {
+  root.traverse((o) => {
+    if (o.geometry) o.geometry.dispose();
+    const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+    for (const m of mats) {
+      for (const v of Object.values(m)) if (v && v.isTexture) v.dispose();
+      if (m.uniforms) {
+        for (const u of Object.values(m.uniforms)) if (u && u.value && u.value.isTexture) u.value.dispose();
+      }
+      m.dispose();
+    }
+  });
+}
+
+// Scale `content` so it is 1 unit tall with feet on y = 0, centred on x/z.
+// `floorAtOrigin` trusts the model's own origin as the floor (MMD / VRM are
+// authored that way) instead of the lowest vertex.
+// Returns the wrapping group (add that to the avatar root).
+export function fitToUnitHeight(content, centerHint = null, floorAtOrigin = false) {
+  const fit = new THREE.Group();
+  fit.add(content);
+  fit.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(content);
+  if (box.isEmpty()) return { fit, scale: 1 };
+  const floor = floorAtOrigin && box.max.y > 0 ? 0 : box.min.y;
+  const height = Math.max(1e-6, box.max.y - floor);
+  const scale = 1 / height;
+  const cx = centerHint ? centerHint.x : (box.min.x + box.max.x) / 2;
+  const cz = centerHint ? centerHint.z : (box.min.z + box.max.z) / 2;
+  fit.scale.setScalar(scale);
+  fit.position.set(-cx * scale, -floor * scale, -cz * scale);
+  fit.updateMatrixWorld(true);
+  return { fit, scale };
+}

@@ -1,0 +1,232 @@
+// Retargets normalized-humanoid poses onto an arbitrary skeleton.
+//
+// Given the model's bones in their rest pose, for every mapped bone we record
+//   Wrest  – its rest world rotation (in the avatar's normalized space)
+//   C      – the rotation taking the T-pose limb direction to the rest limb
+//            direction (non-identity for A-pose rigs such as MMD)
+// A normalized local rotation R then becomes the real bone's local rotation
+//   q = WrestParent⁻¹ · C(parent) · R · C⁻¹ · Wrest
+// so the same pose data drives A-pose MMD rigs, Mixamo-style glTF rigs, etc.
+import * as THREE from 'three';
+import { BONES, PARENT, metricsFromJoints } from './base.js';
+
+const X_POS = new THREE.Vector3(1, 0, 0);
+const X_NEG = new THREE.Vector3(-1, 0, 0);
+const Y_NEG = new THREE.Vector3(0, -1, 0);
+
+const LIMB_DIRECTIONS = {
+  leftUpperArm: ['leftLowerArm', X_POS],
+  leftLowerArm: ['leftHand', X_POS],
+  rightUpperArm: ['rightLowerArm', X_NEG],
+  rightLowerArm: ['rightHand', X_NEG],
+  leftUpperLeg: ['leftLowerLeg', Y_NEG],
+  leftLowerLeg: ['leftFoot', Y_NEG],
+  rightUpperLeg: ['rightLowerLeg', Y_NEG],
+  rightLowerLeg: ['rightFoot', Y_NEG],
+};
+
+export const REQUIRED_BONES = [
+  'hips', 'head',
+  'leftUpperArm', 'leftLowerArm', 'rightUpperArm', 'rightLowerArm',
+  'leftUpperLeg', 'leftLowerLeg', 'rightUpperLeg', 'rightLowerLeg',
+];
+
+const _m = new THREE.Matrix4();
+const _p = new THREE.Vector3();
+const _s = new THREE.Vector3();
+const _q = new THREE.Quaternion();
+const _v = new THREE.Vector3();
+const _m3 = new THREE.Matrix3();
+
+export class RetargetRig {
+  /**
+   * @param {THREE.Object3D} space  node whose local frame is normalized space
+   * @param {Record<string, THREE.Object3D>} boneMap  humanoid name → bone
+   */
+  constructor(space, boneMap) {
+    this.space = space;
+    this.entries = {};
+    space.updateWorldMatrix(true, true);
+    const inv = new THREE.Matrix4().copy(space.matrixWorld).invert();
+
+    for (const name of BONES) {
+      const node = boneMap[name];
+      if (!node) continue;
+      const e = {
+        node,
+        restQ: node.quaternion.clone(),
+        restP: node.position.clone(),
+        wRest: new THREE.Quaternion(),
+        wParentRestInv: new THREE.Quaternion(),
+        pos: new THREE.Vector3(),
+        C: new THREE.Quaternion(),
+        Cinv: new THREE.Quaternion(),
+        parent: null,
+      };
+      _m.multiplyMatrices(inv, node.matrixWorld).decompose(e.pos, e.wRest, _s);
+      if (node.parent) {
+        _m.multiplyMatrices(inv, node.parent.matrixWorld).decompose(_p, e.wParentRestInv, _s);
+        e.wParentRestInv.invert();
+      }
+      let parent = PARENT[name];
+      while (parent && !boneMap[parent]) parent = PARENT[parent];
+      e.parent = parent || null;
+      this.entries[name] = e;
+    }
+
+    for (const [name, [child, tDir]] of Object.entries(LIMB_DIRECTIONS)) {
+      const e = this.entries[name];
+      const c = this.entries[child];
+      if (!e || !c) continue;
+      _v.subVectors(c.pos, e.pos);
+      if (_v.lengthSq() < 1e-10) continue;
+      e.C.setFromUnitVectors(tDir, _v.normalize());
+    }
+    if (this.entries.leftHand && this.entries.leftLowerArm) this.entries.leftHand.C.copy(this.entries.leftLowerArm.C);
+    if (this.entries.rightHand && this.entries.rightLowerArm) this.entries.rightHand.C.copy(this.entries.rightLowerArm.C);
+    for (const e of Object.values(this.entries)) e.Cinv.copy(e.C).invert();
+
+    // Converts a normalized-space offset into the hips parent's local frame.
+    const hips = this.entries.hips;
+    this.hipsOffsetMatrix = new THREE.Matrix3();
+    if (hips && hips.node.parent) {
+      _m.multiplyMatrices(inv, hips.node.parent.matrixWorld).invert();
+      this.hipsOffsetMatrix.setFromMatrix4(_m);
+    }
+
+    this.metrics = metricsFromJoints((n) => (this.entries[n] ? this.entries[n].pos : null));
+  }
+
+  get complete() {
+    return REQUIRED_BONES.every((b) => this.entries[b]);
+  }
+
+  restPose() {
+    for (const e of Object.values(this.entries)) {
+      e.node.quaternion.copy(e.restQ);
+      e.node.position.copy(e.restP);
+    }
+  }
+
+  apply(pose) {
+    for (const name of BONES) {
+      const e = this.entries[name];
+      if (!e) continue;
+      _q.copy(e.wParentRestInv);
+      if (e.parent) _q.multiply(this.entries[e.parent].C);
+      _q.multiply(pose.q[name]).multiply(e.Cinv).multiply(e.wRest);
+      e.node.quaternion.copy(_q);
+    }
+    const hips = this.entries.hips;
+    if (hips) {
+      _v.copy(pose.hips).applyMatrix3(this.hipsOffsetMatrix);
+      hips.node.position.copy(hips.restP).add(_v);
+    }
+  }
+
+  boneWorldPosition(name, out) {
+    const e = this.entries[name];
+    if (!e) return false;
+    e.node.getWorldPosition(out);
+    return true;
+  }
+}
+
+// ---- bone-name auto mapping -------------------------------------------------
+
+// MMD (PMX / PMD) standard Japanese bone names. Earlier entries win.
+const MMD_NAMES = {
+  hips: ['腰', 'グルーブ', 'センター'],
+  spine: ['上半身'],
+  chest: ['上半身2', '上半身２'],
+  neck: ['首'],
+  head: ['頭'],
+  leftUpperArm: ['左腕'], leftLowerArm: ['左ひじ'], leftHand: ['左手首'],
+  rightUpperArm: ['右腕'], rightLowerArm: ['右ひじ'], rightHand: ['右手首'],
+  leftUpperLeg: ['左足'], leftLowerLeg: ['左ひざ'], leftFoot: ['左足首'],
+  rightUpperLeg: ['右足'], rightLowerLeg: ['右ひざ'], rightFoot: ['右足首'],
+};
+
+function isAncestor(ancestor, node) {
+  for (let n = node.parent; n; n = n.parent) if (n === ancestor) return true;
+  return false;
+}
+
+export function mapMMDBones(bones) {
+  const byName = new Map();
+  for (const b of bones) if (!byName.has(b.name)) byName.set(b.name, b);
+  const map = {};
+  for (const [name, candidates] of Object.entries(MMD_NAMES)) {
+    for (const c of candidates) {
+      if (byName.has(c)) { map[name] = byName.get(c); break; }
+    }
+  }
+  // The hips bone must carry both the legs and the upper body.
+  if (map.leftUpperLeg && map.spine) {
+    for (const c of MMD_NAMES.hips) {
+      const b = byName.get(c);
+      if (b && isAncestor(b, map.leftUpperLeg) && isAncestor(b, map.spine)) { map.hips = b; break; }
+    }
+  }
+  return map;
+}
+
+// Generic rigs (Mixamo, VRoid glTF export, Unreal/Unity-style, Blender "Arm.L").
+function canon(name) {
+  return name
+    .replace(/^mixamorig\d*:?/i, '')
+    .replace(/^J_(Bip|Adj|Sec)_[CLR]_/i, (m) => (/_L_$/i.test(m) ? 'left' : /_R_$/i.test(m) ? 'right' : ''))
+    .replace(/[\s_.\-:]+/g, '')
+    .toLowerCase();
+}
+
+const sidePatterns = (side, base) => [
+  `${side}${base}`, `${side[0]}${base}`, `${base}${side}`, `${base}${side[0]}`,
+];
+
+const GENERIC = {
+  hips: ['hips', 'hip', 'pelvis', 'root'],
+  spine: ['spine', 'spine1', 'spine01', 'waist'],
+  chest: ['chest', 'spine2', 'spine02', 'upperchest', 'spine3'],
+  neck: ['neck', 'neck1', 'neck01'],
+  head: ['head'],
+};
+const SIDED = {
+  UpperArm: ['upperarm', 'arm'],
+  LowerArm: ['lowerarm', 'forearm', 'elbow'],
+  Hand: ['hand', 'wrist'],
+  UpperLeg: ['upperleg', 'upleg', 'thigh'],
+  LowerLeg: ['lowerleg', 'leg', 'calf', 'shin', 'knee'],
+  Foot: ['foot', 'ankle'],
+};
+
+export function mapGenericBones(root) {
+  const byCanon = new Map();
+  root.traverse((o) => {
+    if (!o.isBone && o.type !== 'Object3D' && o.type !== 'Group') return;
+    const c = canon(o.name);
+    if (c && !byCanon.has(c)) byCanon.set(c, o);
+  });
+  const map = {};
+  for (const [name, candidates] of Object.entries(GENERIC)) {
+    for (const c of candidates) {
+      if (byCanon.has(c)) { map[name] = byCanon.get(c); break; }
+    }
+  }
+  for (const [suffix, bases] of Object.entries(SIDED)) {
+    for (const side of ['left', 'right']) {
+      const key = side + suffix;
+      outer:
+      for (const base of bases) {
+        for (const p of sidePatterns(side, base)) {
+          const node = byCanon.get(p);
+          if (node && !Object.values(map).includes(node)) {
+            map[key] = node;
+            break outer;
+          }
+        }
+      }
+    }
+  }
+  return map;
+}

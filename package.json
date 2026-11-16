@@ -1,0 +1,23 @@
+{
+  "name": "silver-wolf-desktop-pet",
+  "version": "0.1.0",
+  "description": "A 3D desktop pet (Silver Wolf LV.999 themed) with swappable PMX / VRM / GLB models",
+  "main": "electron/main.cjs",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "node scripts/build.mjs && electron .",
+    "web": "node scripts/build.mjs --serve",
+    "test": "node scripts/build.mjs && node test/smoke.mjs",
+    "pack": "node scripts/build.mjs && electron-packager . SilverWolfPet --out release --overwrite --icon assets/icon --ignore=\"^/(test|release|scripts|src|docs|\\.github)($|/)\" --ignore=\"^/models/(?!README)\"",
+    "test:electron": "node scripts/build.mjs && node test/electron-smoke.mjs"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.0",
+    "@pixiv/three-vrm": "^3.4.4",
+    "electron": "^33.4.11",
+    "esbuild": "^0.25.0",
+    "three": "0.171.0"
+  }
+}

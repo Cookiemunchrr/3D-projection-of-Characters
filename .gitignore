@@ -1,0 +1,9 @@
+node_modules/
+dist/
+release/
+*.log
+.DS_Store
+
+# Character models are not redistributed with this repo (see models/README.md).
+models/*
+!models/README.md

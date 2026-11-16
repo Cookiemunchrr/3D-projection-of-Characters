@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy"
+  content="default-src 'self' pet: blob: data:; script-src 'self' pet: 'wasm-unsafe-eval'; style-src 'self' pet: 'unsafe-inline'; img-src 'self' pet: blob: data:; connect-src 'self' pet: blob: data:">
+<title>Desktop Pet</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="pet">
+  <canvas id="stage"></canvas>
+  <div id="bubble" hidden></div>
+  <div id="toast" hidden></div>
+  <div id="drop-hint" hidden>Drop a .pmx / .vrm / .glb</div>
+</div>
+<script type="module" src="main.js"></script>
+</body>
+</html>

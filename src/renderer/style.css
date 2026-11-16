@@ -1,0 +1,119 @@
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+  font-family: "Segoe UI", "Hiragino Sans", "Noto Sans", system-ui, sans-serif;
+}
+
+/* Browser preview only: a fake desktop for the pet to walk on. */
+body.web {
+  background:
+    radial-gradient(1200px 600px at 70% 20%, #2b2350 0%, transparent 70%),
+    linear-gradient(160deg, #15131f 0%, #1d2440 60%, #10202e 100%);
+}
+body.web::after {
+  content: "Browser preview — the real pet lives on your desktop (npm start). Drag me, click me, right-click for the menu.";
+  position: fixed;
+  left: 16px;
+  top: 12px;
+  color: #a9b0d6;
+  font-size: 13px;
+  opacity: 0.8;
+}
+
+#pet {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+body.web #pet {
+  inset: auto;
+  left: 0;
+  top: 0;
+}
+
+#stage {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+
+#bubble {
+  position: absolute;
+  left: 50%;
+  top: 4px;
+  transform: translateX(-50%) scale(0.6);
+  transform-origin: 50% 100%;
+  max-width: 88%;
+  box-sizing: border-box;
+  padding: 7px 11px 8px;
+  border-radius: 10px;
+  background: rgba(22, 18, 38, 0.92);
+  border: 1.5px solid #7d5cff;
+  box-shadow: 0 0 0 1px rgba(92, 225, 255, 0.35), 0 4px 14px rgba(0, 0, 0, 0.35);
+  color: #eef0ff;
+  font-size: 12.5px;
+  line-height: 1.35;
+  text-align: center;
+  white-space: pre-wrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.18s ease, transform 0.18s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+#bubble.show {
+  opacity: 1;
+  transform: translateX(-50%) scale(1);
+}
+#bubble::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -7px;
+  width: 10px;
+  height: 10px;
+  background: inherit;
+  border-right: 1.5px solid #7d5cff;
+  border-bottom: 1.5px solid #7d5cff;
+  transform: translateX(-50%) rotate(45deg);
+}
+#bubble .tag {
+  display: inline-block;
+  margin-right: 5px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #ff5fd2, #7d5cff 55%, #5ce1ff);
+  color: #14101f;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  vertical-align: 1px;
+}
+
+#toast, #drop-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  max-width: 94%;
+  padding: 5px 9px;
+  border-radius: 7px;
+  background: rgba(16, 14, 26, 0.9);
+  color: #dfe3ff;
+  font-size: 11px;
+  line-height: 1.3;
+  text-align: center;
+  pointer-events: none;
+}
+#toast.error { border: 1px solid #ff6b8b; color: #ffd3dc; }
+#drop-hint {
+  bottom: 40%;
+  border: 1.5px dashed #5ce1ff;
+  font-size: 12px;
+}
