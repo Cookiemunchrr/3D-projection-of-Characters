@@ -14,13 +14,15 @@ export const DEFAULT_SETTINGS = {
   outline: true,
   physics: true,
   hologram: false,
-  lowPower: false,
+  fps: 60, // 30, 60, or 0 = every display frame
   zoom: 1,
 };
 
-export function windowSizeFor(sizeName) {
+// Keep in sync with widthFactor() / windowSize() in electron/main.cjs.
+export function windowSizeFor(sizeName, halfWidth = 0, zoom = 1) {
   const px = SIZES[sizeName] || SIZES.medium;
-  return { width: Math.round(px * 1.3), height: Math.round(px * VIEW_HEIGHT) };
+  const factor = Math.min(3.4, Math.max(1.3, 2 * halfWidth * zoom * 1.06 + 0.12));
+  return { width: Math.round(px * factor), height: Math.round(px * VIEW_HEIGHT) };
 }
 
 export function createHost() {
@@ -56,7 +58,9 @@ function webHost() {
     if (params.has(key)) settings[key] = params.get(key) !== '0';
   }
   if (params.get('zoom')) settings.zoom = Number(params.get('zoom')) || 1;
+  if (params.has('fps')) settings.fps = Number(params.get('fps')) || 0;
 
+  let halfWidth = 0;
   let size = windowSizeFor(settings.size);
   const bounds = { x: 0, y: 0, ...size };
   const cursor = { x: -9999, y: -9999 };
@@ -103,14 +107,14 @@ function webHost() {
       b.onclick = () => { menu.remove(); fn(); };
       menu.appendChild(b);
     };
-    for (const a of ['wave', 'game', 'sit', 'sleep', 'gum', 'hack', 'jump', 'walk']) {
+    for (const a of ['wave', 'game', 'sit', 'sleep', 'gum', 'hack', 'jump', 'walk', 'stretch', 'think', 'spin', 'cheer', 'bow']) {
       item(`Do: ${a}`, () => command({ type: 'action', name: a }));
     }
     for (const s of Object.keys(SIZES)) {
       item(`Size: ${s}`, () => {
         settings.size = s;
         save();
-        size = windowSizeFor(s);
+        size = windowSizeFor(s, halfWidth, settings.zoom);
         Object.assign(bounds, size);
         applyBounds();
         command({ type: 'settings', settings: { ...settings }, bounds: { ...bounds } });
@@ -152,6 +156,8 @@ function webHost() {
         workArea: wa,
         bounds: { ...bounds },
         model: modelUrl ? modelFromUrl(modelUrl) : null,
+        motion: params.get('motion') ? { ...modelFromUrl(params.get('motion')), audio: params.get('audio') || null } : null,
+        idleMotions: params.getAll('idle').map((url) => ({ ...modelFromUrl(url), audio: null })),
         platform: 'web',
       };
     },
@@ -159,9 +165,21 @@ function webHost() {
     setInteractive() {},
     showMenu,
     saveSettings(patch) { Object.assign(settings, patch); save(); },
-    modelStatus() {},
+    modelStatus(status) {
+      // widen the stand-in "window" for wide models, feet planted
+      halfWidth = status && status.ok && status.halfWidth > 0 ? Math.min(status.halfWidth, 2) : 0;
+      const next = windowSizeFor(settings.size, halfWidth, settings.zoom);
+      if (next.width === bounds.width && next.height === bounds.height) return;
+      size = next;
+      bounds.x = Math.round(bounds.x + bounds.width / 2 - next.width / 2);
+      Object.assign(bounds, next);
+      applyBounds();
+      command({ type: 'settings', settings: { ...settings }, bounds: { ...bounds } });
+    },
     dropFile(file) {
-      command({ type: 'model', model: modelFromUrl(URL.createObjectURL(file), file.name) });
+      const spec = modelFromUrl(URL.createObjectURL(file), file.name);
+      if (spec.ext === 'vmd') { command({ type: 'motion', motion: { ...spec, audio: null }, play: true }); return; }
+      command({ type: 'model', model: spec });
     },
     onTick(cb) { tickHandlers.push(cb); },
     onCommand(cb) { commandHandlers.push(cb); },

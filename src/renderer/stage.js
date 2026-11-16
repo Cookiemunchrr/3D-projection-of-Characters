@@ -29,13 +29,14 @@ export class Stage {
     this.camera.lookAt(0, cy, 0);
     this.cameraDistance = dist;
 
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x9a94c8, 1.25));
-    const key = new THREE.DirectionalLight(0xffffff, 1.5);
-    key.position.set(1.2, 2.2, 3);
-    this.scene.add(key);
-    const rim = new THREE.DirectionalLight(0x8fd8ff, 0.8);
-    rim.position.set(-2, 1.5, -2.5);
-    this.scene.add(rim);
+    this.fill = new THREE.HemisphereLight(0xffffff, 0x9a94c8, 1.25);
+    this.scene.add(this.fill);
+    this.key = new THREE.DirectionalLight(0xffffff, 1.5);
+    this.key.position.set(1.2, 2.2, 3);
+    this.scene.add(this.key);
+    this.rim = new THREE.DirectionalLight(0x8fd8ff, 0.8);
+    this.rim.position.set(-2, 1.5, -2.5);
+    this.scene.add(this.rim);
 
     // soft contact shadow so the pet reads as standing on the screen edge
     const shadowTex = new THREE.CanvasTexture(Stage.#shadowCanvas());
@@ -110,6 +111,18 @@ export class Stage {
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, 128, 64);
     return c;
+  }
+
+  /**
+   * 'studio': soft tinted three-point rig for the built-in pet and glTF models.
+   * 'mmd': one white light at exactly the strength that makes a toon material
+   * show its texture unchanged where it is lit — what MMD models are painted for.
+   */
+  setLighting(mode) {
+    const mmd = mode === 'mmd';
+    this.fill.intensity = mmd ? 0 : 1.25;
+    this.rim.intensity = mmd ? 0 : 0.8;
+    this.key.intensity = mmd ? Math.PI : 1.5;
   }
 
   resize(width, height) {

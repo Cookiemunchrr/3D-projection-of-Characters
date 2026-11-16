@@ -32,8 +32,9 @@ class VRMAvatar extends Avatar {
     VRMUtils.rotateVRM0(vrm);
     vrm.scene.traverse((o) => { o.frustumCulled = false; });
 
-    const { fit, scale } = fitToUnitHeight(vrm.scene, { x: 0, z: 0 }, true);
+    const { fit, scale, halfWidth } = fitToUnitHeight(vrm.scene, { x: 0, z: 0 }, true);
     this.scale = scale;
+    this.halfWidth = halfWidth;
     this.root.add(fit);
     this.root.updateMatrixWorld(true);
 
@@ -105,7 +106,8 @@ class GLTFAvatar extends Avatar {
     this.label = 'glTF model';
     const scene = gltf.scene;
     scene.traverse((o) => { o.frustumCulled = false; });
-    const { fit } = fitToUnitHeight(scene);
+    const { fit, halfWidth } = fitToUnitHeight(scene);
+    this.halfWidth = halfWidth;
     this.root.add(fit);
     this.root.updateMatrixWorld(true);
 

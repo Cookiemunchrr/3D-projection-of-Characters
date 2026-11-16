@@ -2,7 +2,7 @@
 // the pet window comes up, renders, takes commands and swaps models.
 //   xvfb-run -a node test/electron-smoke.mjs [screenshot.png] [model file]
 import { createRequire } from 'node:module';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { root } from './harness.mjs';
@@ -13,6 +13,8 @@ const electronPath = createRequire(join(root, 'package.json'))('electron');
 const [shot, modelFile] = process.argv.slice(2);
 
 const profile = await mkdtemp(join(tmpdir(), 'pet-profile-'));
+// start on the built-in pet even when the developer keeps models in models/
+await writeFile(join(profile, 'settings.json'), JSON.stringify({ modelPath: '' }));
 // PET_EXECUTABLE=<packaged binary> tests a build made with `npm run pack`.
 const packaged = process.env.PET_EXECUTABLE;
 const app = await electron.launch({
@@ -37,7 +39,8 @@ try {
     const w = BrowserWindow.getAllWindows()[0];
     return { bounds: w.getBounds(), top: w.isAlwaysOnTop(), work: screen.getPrimaryDisplay().workArea };
   });
-  check(info.top, 'window is always-on-top');
+  // PET_HIDDEN=1 keeps the window off the screen (and so not on top) for unattended runs
+  if (!process.env.PET_HIDDEN) check(info.top, 'window is always-on-top');
   check(info.bounds.width === 351 && info.bounds.height === 405, `medium window is 351x405 (got ${info.bounds.width}x${info.bounds.height})`);
   check(Math.abs(info.bounds.y + info.bounds.height - (info.work.y + info.work.height)) <= 1, 'pet stands on the bottom of the work area');
 

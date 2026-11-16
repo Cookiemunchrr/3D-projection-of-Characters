@@ -7,3 +7,7 @@ release/
 # Character models are not redistributed with this repo (see models/README.md).
 models/*
 !models/README.md
+
+# Motions and their music are not redistributed either (see motions/README.md).
+motions/*
+!motions/README.md

@@ -9,12 +9,25 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
 const MODEL_EXTENSIONS = ['pmx', 'pmd', 'vrm', 'glb', 'gltf'];
+const MOTION_EXTENSIONS = ['vmd'];
+const AUDIO_EXTENSIONS = ['wav', 'mp3', 'ogg', 'm4a', 'flac'];
 const SIZES = { small: 190, medium: 270, large: 370, huge: 500 };
 const VIEW_HEIGHT = 1.5; // keep in sync with src/renderer/stage.js
-const ACTIONS = [
-  ['Wave', 'wave'], ['Play a game', 'game'], ['Sit', 'sit'], ['Nap', 'sleep'],
-  ['Bubble gum', 'gum'], ['Hack something', 'hack'], ['Jump', 'jump'], ['Take a walk', 'walk'],
-];
+// Moves every character has, as they are grouped in the "Do" menu. A model's
+// own moves are added under its name (the renderer says which, see
+// src/renderer/characters.js).
+const NEUTRAL_MOVES = {
+  Reactions: [
+    ['Wave', 'wave'], ['Nod', 'nod'], ['Shrug', 'shrug'], ['Laugh', 'laugh'],
+    ['Cheer', 'cheer'], ['Clap', 'clap'], ['Bow', 'bow'], ['Jump', 'jump'],
+  ],
+  Idle: [
+    ['Stretch', 'stretch'], ['Think', 'think'], ['Rock on her heels', 'rock'], ['Lean in', 'peek'],
+    ['Swing a foot', 'kick'], ['Spin', 'spin'], ['Look around', 'look'],
+    ['Sit', 'sit'], ['Nap', 'sleep'], ['Take a walk', 'walk'],
+  ],
+};
+const FRAME_RATES = [['30 fps (low power)', 30], ['60 fps', 60], ['Display refresh rate (smoothest)', 0]];
 const DEFAULT_SETTINGS = {
   size: 'medium',
   wander: true,
@@ -24,21 +37,28 @@ const DEFAULT_SETTINGS = {
   outline: true,
   physics: true,
   hologram: false,
-  lowPower: false,
+  fps: 60, // 30, 60, or 0 = every display frame
   zoom: 1,
   modelPath: null,
+  motionPath: null, // .vmd played by "Dance"
+  motionSound: true,
+  autoDance: false,
+  modelHalfWidth: 0, // half the model's width at rest, in body heights
   position: null,
 };
 
 const rendererDir = path.join(__dirname, '..', 'dist', 'renderer');
 const assetsDir = path.join(__dirname, '..', 'assets');
 const isLinux = process.platform === 'linux';
+// Automated runs: keep the window off the screen entirely (it still renders).
+const hidden = Boolean(process.env.PET_HIDDEN);
 
 let win = null;
 let tray = null;
 let settings = { ...DEFAULT_SETTINGS };
 let settingsFile = '';
 let modelLabel = 'Silver Wolf LV.999 (built-in)';
+let character = { name: '', moves: [] }; // the current model's own moves
 let tickTimer = null;
 let saveTimer = null;
 const allowedRoots = new Set();
@@ -66,6 +86,9 @@ function loadSettings() {
     settings = { ...DEFAULT_SETTINGS };
   }
   if (!SIZES[settings.size]) settings.size = DEFAULT_SETTINGS.size;
+  if (settings.lowPower) settings.fps = 30; // setting from before the frame-rate menu
+  delete settings.lowPower;
+  if (!FRAME_RATES.some(([, fps]) => fps === settings.fps)) settings.fps = DEFAULT_SETTINGS.fps;
 }
 
 function saveSettings() {
@@ -80,9 +103,31 @@ function saveSettings() {
   }, 1000);
 }
 
+// Window width in body heights: wide enough for the model at rest (wings,
+// big hair, props), never narrower than the classic 1.3.
+function widthFactor() {
+  const half = Number(settings.modelHalfWidth) || 0;
+  return Math.min(3.4, Math.max(1.3, 2 * half * (settings.zoom || 1) * 1.06 + 0.12));
+}
+
 function windowSize() {
   const px = SIZES[settings.size];
-  return { width: Math.round(px * 1.3), height: Math.round(px * VIEW_HEIGHT) };
+  return { width: Math.round(px * widthFactor()), height: Math.round(px * VIEW_HEIGHT) };
+}
+
+// Apply the current size / zoom / model width to the window, feet planted.
+function resizeWindow() {
+  if (!win || win.isDestroyed()) return null;
+  const old = win.getBounds();
+  const size = windowSize();
+  if (old.width === size.width && old.height === size.height) return null;
+  const bounds = {
+    x: Math.round(old.x + old.width / 2 - size.width / 2),
+    y: old.y + old.height - size.height,
+    ...size,
+  };
+  win.setBounds(bounds);
+  return bounds;
 }
 
 // ---- models -------------------------------------------------------------------
@@ -112,12 +157,23 @@ function findModels() {
   return found.sort((a, b) => path.basename(a).localeCompare(path.basename(b)));
 }
 
+// "Folder/model.pmx": downloads tend to name the folder after the character
+// and the file something generic, so the folder is what tells models apart.
+function modelMenuLabel(file) {
+  for (const dir of modelDirs()) {
+    const rel = path.relative(dir, file);
+    if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
+      const parts = rel.split(path.sep);
+      return parts.slice(-2).join('/');
+    }
+  }
+  return path.basename(file);
+}
+
 function modelSpec(file) {
   if (!file) return null;
   allowedRoots.add(path.dirname(path.resolve(file)));
-  const posix = path.resolve(file).split(path.sep).join('/').replace(/^\/+/, '');
-  const url = `pet://model/_/${posix.split('/').map(encodeURIComponent).join('/')}`;
-  return { url, ext: path.extname(file).slice(1).toLowerCase(), name: path.basename(file) };
+  return { url: fileUrl(file), ext: path.extname(file).slice(1).toLowerCase(), name: path.basename(file) };
 }
 
 function currentModelSpec() {
@@ -132,6 +188,110 @@ function currentModelSpec() {
     }
   }
   return null;
+}
+
+// ---- motions --------------------------------------------------------------------
+
+function motionDirs() {
+  const dirs = [path.join(app.getPath('userData'), 'motions')];
+  if (!app.isPackaged) dirs.unshift(path.join(app.getAppPath(), 'motions'));
+  return dirs;
+}
+
+function isMotionFile(file) {
+  return MOTION_EXTENSIONS.includes(path.extname(file).slice(1).toLowerCase());
+}
+
+// Motions are picked up from the motions folders and from next to the models.
+function findMotions() {
+  const found = [];
+  const walk = (dir, depth) => {
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory() && depth < 3) walk(full, depth + 1);
+      else if (entry.isFile() && isMotionFile(entry.name)) found.push(full);
+    }
+  };
+  for (const dir of [...motionDirs(), ...modelDirs()]) walk(dir, 0);
+  return found.sort((a, b) => path.basename(a).localeCompare(path.basename(b)));
+}
+
+// Motions kept in a folder called "idle" (or named like one) are short clips
+// she plays on her own between other things, rather than dances to pick.
+function isIdleMotion(file) {
+  const parts = path.resolve(file).split(path.sep).map((p) => p.toLowerCase());
+  const name = parts.pop();
+  return parts.includes('idle') || /idle|待機|待机|standby/.test(name);
+}
+
+function idleMotionSpecs() {
+  return findMotions().filter(isIdleMotion).map((file) => ({ ...motionSpec(file), audio: null }));
+}
+
+function fileUrl(file) {
+  const posix = path.resolve(file).split(path.sep).join('/').replace(/^\/+/, '');
+  return `pet://model/_/${posix.split('/').map(encodeURIComponent).join('/')}`;
+}
+
+// The soundtrack is whatever audio file sits next to the motion (same name wins).
+function motionAudio(file) {
+  let names;
+  try { names = fs.readdirSync(path.dirname(file)); } catch { return null; }
+  const audio = names.filter((n) => AUDIO_EXTENSIONS.includes(path.extname(n).slice(1).toLowerCase()));
+  if (!audio.length) return null;
+  const stem = path.basename(file, path.extname(file)).toLowerCase();
+  const match = audio.find((n) => path.basename(n, path.extname(n)).toLowerCase() === stem) || audio.sort()[0];
+  return path.join(path.dirname(file), match);
+}
+
+function motionSpec(file) {
+  if (!file) return null;
+  allowedRoots.add(path.dirname(path.resolve(file)));
+  const audio = motionAudio(file);
+  return { url: fileUrl(file), ext: 'vmd', name: path.basename(file), audio: audio ? fileUrl(audio) : null };
+}
+
+function currentMotionSpec() {
+  if (settings.motionPath && fs.existsSync(settings.motionPath)) return motionSpec(settings.motionPath);
+  if (settings.motionPath === null) {
+    const [first] = findMotions().filter((file) => !isIdleMotion(file));
+    if (first) {
+      settings.motionPath = first;
+      saveSettings();
+      return motionSpec(first);
+    }
+  }
+  return null;
+}
+
+function motionMenuLabel(file) {
+  for (const dir of [...motionDirs(), ...modelDirs()]) {
+    const rel = path.relative(dir, file);
+    if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) return rel.split(path.sep).slice(-2).join('/');
+  }
+  return path.basename(file);
+}
+
+function playMotion(file) {
+  if (!file || !isMotionFile(file) || !fs.existsSync(file)) {
+    dialog.showErrorBox('Desktop Pet', `Not a motion file:\n${file}\n\nUse a .vmd (MMD motion).`);
+    return;
+  }
+  settings.motionPath = file;
+  saveSettings();
+  send({ type: 'motion', motion: motionSpec(file), play: true });
+  refreshMenu();
+}
+
+async function pickMotion() {
+  const result = await dialog.showOpenDialog({
+    title: 'Choose a motion',
+    properties: ['openFile'],
+    filters: [{ name: 'MMD motions', extensions: MOTION_EXTENSIONS }],
+  });
+  if (!result.canceled && result.filePaths[0]) playMotion(result.filePaths[0]);
 }
 
 function setModel(file) {
@@ -224,7 +384,7 @@ function send(command) {
 
 function applyTopmost() {
   if (!win) return;
-  if (settings.alwaysOnTop) {
+  if (settings.alwaysOnTop && !hidden) {
     win.setAlwaysOnTop(true, process.platform === 'darwin' ? 'floating' : 'screen-saver');
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   } else {
@@ -285,7 +445,7 @@ function createWindow() {
   applyTopmost();
   applyMouseMode(false);
   win.setMenuBarVisibility(false);
-  win.once('ready-to-show', () => win.showInactive());
+  win.once('ready-to-show', () => { if (!hidden) win.showInactive(); });
   win.on('closed', () => {
     win = null;
     if (!tray) app.quit(); // nothing left to reopen it from
@@ -297,7 +457,7 @@ function createWindow() {
 
   clearInterval(tickTimer);
   tickTimer = setInterval(() => {
-    if (!win || win.isDestroyed() || !win.isVisible()) return;
+    if (!win || win.isDestroyed() || (!win.isVisible() && !hidden)) return;
     const bounds = win.getBounds();
     win.webContents.send('pet:tick', {
       cursor: screen.getCursorScreenPoint(),
@@ -320,12 +480,13 @@ function toggle(key, after) {
 }
 
 function publicSettings() {
-  const { modelPath, position, ...rest } = settings; // eslint-disable-line no-unused-vars
+  const { modelPath, modelHalfWidth, motionPath, position, ...rest } = settings; // eslint-disable-line no-unused-vars
   return rest;
 }
 
 function buildMenu() {
   const models = findModels();
+  const motions = findMotions();
   const builtin = !settings.modelPath || !fs.existsSync(settings.modelPath);
   const login = app.isPackaged && !isLinux ? [{
     label: 'Start at login',
@@ -342,7 +503,7 @@ function buildMenu() {
       submenu: [
         { label: 'Built-in Silver Wolf', type: 'radio', checked: builtin, click: () => setModel(null) },
         ...models.map((file) => ({
-          label: path.basename(file),
+          label: modelMenuLabel(file),
           type: 'radio',
           checked: !builtin && path.resolve(file) === path.resolve(settings.modelPath),
           click: () => setModel(file),
@@ -372,19 +533,64 @@ function buildMenu() {
     },
     {
       label: 'Model zoom',
-      submenu: [0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.3].map((z) => ({
+      submenu: [0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.5, 1.75, 2].map((z) => ({
         label: `${Math.round(z * 100)}%`,
         type: 'radio',
         checked: Math.abs((settings.zoom || 1) - z) < 0.01,
         click: () => {
           settings.zoom = z;
           saveSettings();
-          send({ type: 'settings', settings: publicSettings() });
+          const bounds = resizeWindow();
+          send({ type: 'settings', settings: publicSettings(), ...(bounds ? { bounds } : {}) });
           refreshMenu();
         },
       })),
     },
-    { label: 'Do', submenu: ACTIONS.map(([label, name]) => ({ label, click: () => send({ type: 'action', name }) })) },
+    {
+      label: 'Do',
+      submenu: [
+        ...Object.entries(NEUTRAL_MOVES).flatMap(([group, moves], index) => [
+          ...(index ? [{ type: 'separator' }] : []),
+          { label: group, enabled: false },
+          ...moves.map(([label, name]) => ({ label, click: () => send({ type: 'action', name }) })),
+        ]),
+        ...(character.moves.length ? [
+          { type: 'separator' },
+          { label: character.name ? `${character.name}'s own` : 'Her own', enabled: false },
+          ...character.moves.map(([name, label]) => ({ label, click: () => send({ type: 'action', name }) })),
+        ] : []),
+      ],
+    },
+    {
+      label: 'Dance (.vmd motion)',
+      submenu: [
+        { label: 'Dance now', enabled: Boolean(settings.motionPath), click: () => send({ type: 'action', name: 'dance' }) },
+        { type: 'separator' },
+        ...motions.map((file) => ({
+          label: motionMenuLabel(file) + (isIdleMotion(file) ? '  (idle clip)' : ''),
+          type: 'radio',
+          checked: Boolean(settings.motionPath) && path.resolve(file) === path.resolve(settings.motionPath),
+          click: () => playMotion(file),
+        })),
+        ...(settings.motionPath && fs.existsSync(settings.motionPath)
+          && !motions.some((f) => path.resolve(f) === path.resolve(settings.motionPath))
+          ? [{ label: path.basename(settings.motionPath), type: 'radio', checked: true, click: () => playMotion(settings.motionPath) }] : []),
+        ...(motions.length || settings.motionPath ? [{ type: 'separator' }] : []),
+        { label: 'Load motion file… (.vmd)', click: pickMotion },
+        {
+          label: 'Open motions folder',
+          click: () => {
+            const dir = motionDirs()[0];
+            fs.mkdirSync(path.join(dir, 'idle'), { recursive: true });
+            shell.openPath(dir);
+          },
+        },
+        { label: 'Rescan idle clips', click: () => send({ type: 'idle-motions', motions: idleMotionSpecs() }) },
+        { type: 'separator' },
+        { label: 'Play the motion\'s music', type: 'checkbox', checked: settings.motionSound !== false, click: toggle('motionSound') },
+        { label: 'Dance on her own sometimes (silent)', type: 'checkbox', checked: Boolean(settings.autoDance), click: toggle('autoDance') },
+      ],
+    },
     { type: 'separator' },
     { label: 'Wander around', type: 'checkbox', checked: settings.wander, click: toggle('wander') },
     { label: 'Speech bubbles', type: 'checkbox', checked: settings.chatter, click: toggle('chatter') },
@@ -398,7 +604,20 @@ function buildMenu() {
     { label: 'Toon outline', type: 'checkbox', checked: settings.outline, click: toggle('outline') },
     { label: 'Hair / cloth physics', type: 'checkbox', checked: settings.physics, click: toggle('physics') },
     { label: 'Hologram projection look', type: 'checkbox', checked: settings.hologram, click: toggle('hologram') },
-    { label: 'Low power (30 fps)', type: 'checkbox', checked: settings.lowPower, click: toggle('lowPower') },
+    {
+      label: 'Frame rate',
+      submenu: FRAME_RATES.map(([label, fps]) => ({
+        label,
+        type: 'radio',
+        checked: settings.fps === fps,
+        click: () => {
+          settings.fps = fps;
+          saveSettings();
+          send({ type: 'settings', settings: publicSettings() });
+          refreshMenu();
+        },
+      })),
+    },
     ...login,
     { type: 'separator' },
     { label: 'Bring back to this screen', click: () => send({ type: 'reset-position' }) },
@@ -426,15 +645,7 @@ function setSize(name) {
   if (!win || !SIZES[name]) return;
   settings.size = name;
   saveSettings();
-  const old = win.getBounds();
-  const size = windowSize();
-  // keep the feet planted: same bottom-centre
-  const bounds = {
-    x: Math.round(old.x + old.width / 2 - size.width / 2),
-    y: old.y + old.height - size.height,
-    ...size,
-  };
-  win.setBounds(bounds);
+  const bounds = resizeWindow() || win.getBounds();
   send({ type: 'settings', settings: publicSettings(), bounds });
   refreshMenu();
 }
@@ -463,6 +674,8 @@ function registerIpc() {
       workArea: workAreaFor(bounds),
       bounds,
       model: currentModelSpec(),
+      motion: currentMotionSpec(),
+      idleMotions: idleMotionSpecs(),
       platform: process.platform,
       fresh: win.fresh,
     };
@@ -493,13 +706,28 @@ function registerIpc() {
   });
 
   ipcMain.on('pet:model-path', (_e, file) => {
-    if (typeof file === 'string' && file) setModel(file);
+    if (typeof file !== 'string' || !file) return;
+    if (isMotionFile(file)) playMotion(file);
+    else setModel(file);
   });
 
   ipcMain.on('pet:model-status', (_e, status) => {
     if (!status || typeof status !== 'object') return;
     if (status.ok) {
       modelLabel = String(status.label || 'Custom model').slice(0, 60);
+      const who = status.character && typeof status.character === 'object' ? status.character : {};
+      character = {
+        name: typeof who.name === 'string' ? who.name.slice(0, 40) : '',
+        moves: (Array.isArray(who.moves) ? who.moves : [])
+          .filter((m) => Array.isArray(m) && /^[a-z]{1,20}$/.test(m[0]) && typeof m[1] === 'string')
+          .slice(0, 12)
+          .map(([name, label]) => [name, label.slice(0, 40)]),
+      };
+      const half = Number(status.halfWidth);
+      settings.modelHalfWidth = Number.isFinite(half) && half > 0 ? Math.min(half, 2) : 0;
+      saveSettings();
+      const bounds = resizeWindow();
+      if (bounds) send({ type: 'settings', settings: publicSettings(), bounds });
     } else {
       modelLabel = 'Silver Wolf LV.999 (built-in)';
       console.warn('[pet] model failed to load:', status.error);
@@ -513,13 +741,24 @@ function registerIpc() {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
-    if (win && !win.isVisible()) win.showInactive();
+  // Running the app again talks to the pet that is already up:
+  //   electron . --do=dance        any move by name (wave, sit, stretch, pray, …)
+  //   electron . --model=<file>    switch model      --motion=<file>   dance to a .vmd
+  app.on('second-instance', (_event, argv) => {
+    if (win && !win.isVisible() && !hidden) win.showInactive();
+    for (const arg of argv) {
+      const match = /^--(do|model|motion)=(.+)$/.exec(arg);
+      if (!match) continue;
+      const [, kind, value] = match;
+      if (kind === 'do' && /^[a-z]{1,20}$/.test(value)) send({ type: 'action', name: value }); // unknown names are ignored by the pet
+      else if (kind === 'model') setModel(path.resolve(value));
+      else if (kind === 'motion') playMotion(path.resolve(value));
+    }
   });
 
   app.whenReady().then(() => {
     loadSettings();
-    for (const dir of modelDirs()) {
+    for (const dir of [...modelDirs(), ...motionDirs()]) {
       allowedRoots.add(dir);
       try { fs.mkdirSync(dir, { recursive: true }); } catch { /* read-only install */ }
     }
@@ -527,7 +766,7 @@ if (!app.requestSingleInstanceLock()) {
     registerIpc();
     if (process.platform === 'darwin' && app.dock) app.dock.hide();
     createWindow();
-    createTray();
+    if (!hidden) createTray();
     screen.on('display-metrics-changed', () => send({ type: 'settings', settings: publicSettings() }));
   });
 

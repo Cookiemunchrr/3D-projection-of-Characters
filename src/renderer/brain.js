@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { VIEW_BOTTOM } from './stage.js';
 import { line, greeting } from './lines.js';
+import { NEUTRAL, CHARACTERS } from './characters.js';
 
 const clamp = THREE.MathUtils.clamp;
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -21,8 +22,31 @@ const GROUND_STATES = {
   wave: ['wave', 1.9, 1.9],
   jump: ['jump', 1.1, 1.1],
   land: ['land', 0.5, 0.5],
+  // idle variety
+  stretch: ['stretch', 3.5, 3.5],
+  think: ['think', 4, 7.5],
+  rock: ['rock', 4.5, 8],
+  peek: ['peek', 3, 5],
+  kick: ['kick', 1.75, 1.75],
+  spin: ['spin', 1.7, 1.7],
+  // reactions
+  shrug: ['shrug', 1.35, 1.35],
+  nod: ['nod', 1.3, 1.3],
+  laugh: ['laugh', 2.2, 2.2],
+  cheer: ['cheer', 1.95, 1.95],
+  clap: ['clap', 2.4, 2.4],
+  bow: ['bow', 2.3, 2.3],
+  // character moves (see characters.js)
+  pray: ['pray', 4.5, 8],
+  curtsy: ['curtsy', 2.6, 2.6],
+  // a loaded .vmd motion plays over this (see main.js); lasts as long as the motion
+  dance: ['idle', 30, 30],
+  // ...and so does an idle clip from the motion library (motions/idle)
+  clip: ['idle', 10, 10],
 };
 const SEATED = new Set(['sit', 'game', 'sleep']);
+// standing states in which she turns a little toward the cursor
+const FACING = new Set(['idle', 'smug', 'wave', 'think', 'shrug', 'nod', 'laugh', 'cheer', 'clap', 'pray', 'curtsy']);
 
 export class Brain {
   constructor({ host, animator, bubble }) {
@@ -53,6 +77,11 @@ export class Brain {
     this.petMeter = 0;
     this.nextChatter = rand(25, 60);
     this.nextSideLine = rand(6, 12);
+    this.danceDuration = 0; // seconds; 0 = no motion loaded for the current model
+    this.clipDuration = 0; // seconds; 0 = no idle clip ready
+    this.character = CHARACTERS[0]; // set from the model (see characters.js)
+    this.clicks = 0;
+    this.spinFrom = 0;
     this.time = 0;
     this.motion = { x: 0, y: 0 }; // body heights / s, for secondary motion
     this.ctx = { m: null, phase: 0, swing: 0, gum: 0, pop: 0, look: { yaw: 0, pitch: 0 } };
@@ -134,6 +163,13 @@ export class Brain {
       // seated poses are shown in 3/4 view
       this.targetYaw = SEATED.has(state) ? this.seatSide * 0.55 : 0;
     }
+    if (state === 'dance') this.stateDuration = this.danceDuration;
+    if (state === 'clip') this.stateDuration = this.clipDuration;
+    if (state === 'spin') {
+      this.spinFrom = this.yaw;
+      this.spinDir = Math.random() < 0.5 ? -1 : 1;
+    }
+    if ((state === 'stretch' || state === 'pray' || state === 'curtsy') && Math.random() < 0.4) this.say(line(state));
     if (state === 'hack' && Math.random() < 0.7) this.say(line('hack'));
     if (state === 'sleep') this.say(line('sleep'), { ms: 3000 });
     this.nextSideLine = rand(6, 12);
@@ -168,11 +204,11 @@ export class Brain {
   #next() {
     const hour = new Date().getHours();
     const night = hour >= 23 || hour < 6;
-    const options = [
-      ['idle', 3], ['smug', 2], ['look', 1.5], ['game', 2], ['sit', 1],
-      ['gum', 1.6], ['hack', 1.2], ['sleep', night ? 1.4 : 0.35],
-    ];
+    // what everyone does, plus what only this character does
+    const options = [...NEUTRAL.habits, ['sleep', night ? 1.4 : 0.35], ...this.character.habits];
     if (this.settings.wander !== false) options.push(['walk', 4.5]);
+    if (this.danceDuration > 0 && this.settings.autoDance) options.push(['dance', 0.9]);
+    if (this.clipDuration > 0) options.push(['clip', 1.8]);
     const pool = options.filter(([s]) => s !== this.state);
     let r = Math.random() * pool.reduce((sum, [, w]) => sum + w, 0);
     let choice = pool[0][0];
@@ -188,6 +224,8 @@ export class Brain {
   act(name) {
     if (this.state === 'drag' || this.state === 'fall') return;
     if (name === 'walk') this.#enterWalk();
+    else if (name === 'dance') { if (this.danceDuration > 0) this.enter('dance'); }
+    else if (name === 'clip') { if (this.clipDuration > 0) this.enter('clip'); }
     else if (GROUND_STATES[name]) this.enter(name);
   }
 
@@ -197,7 +235,7 @@ export class Brain {
 
   greet() {
     this.greeted = true;
-    this.say(greeting(), { tag: 'LV.999' });
+    this.say(greeting(), { tag: this.character.tag });
     if (this.state === 'idle') this.enter('wave');
   }
 
@@ -253,11 +291,12 @@ export class Brain {
       this.say(line('wake'));
       this.enter('idle');
     } else if (double) {
-      this.say(line('jump'), { tag: 'LV.999' });
+      this.say(line('jump'), { tag: this.character.tag });
       this.enter('jump');
     } else if (this.state !== 'jump') {
       this.say(line('click'));
-      this.enter('wave');
+      this.enter(NEUTRAL.reactions[this.clicks % NEUTRAL.reactions.length]);
+      this.clicks += 1;
     }
   }
 
@@ -270,6 +309,7 @@ export class Brain {
       this.joyBoost = 2.2;
       if (this.state === 'sleep') return;
       if (Math.random() < 0.7) this.say(line('pet'));
+      if (FACING.has(this.state) && this.state !== 'laugh' && Math.random() < 0.5) this.enter('laugh');
     }
   }
 
@@ -373,8 +413,15 @@ export class Brain {
 
     // facing
     const facing = this.#lookAtCursor();
-    if (this.state === 'idle' || this.state === 'smug' || this.state === 'wave') this.targetYaw = facing;
-    this.yaw += (this.targetYaw - this.yaw) * (1 - Math.exp(-dt * 9));
+    if (FACING.has(this.state)) this.targetYaw = facing;
+    if (this.state === 'spin') {
+      // one full turn, eased in and out, ending where it began
+      const u = clamp(this.stateTime / 1.5, 0, 1);
+      const turn = u * u * (3 - 2 * u);
+      this.yaw = turn >= 1 ? this.spinFrom : this.spinFrom + this.spinDir * turn * Math.PI * 2;
+    } else {
+      this.yaw += (this.targetYaw - this.yaw) * (1 - Math.exp(-dt * 9));
+    }
 
     this.joyBoost = Math.max(0, this.joyBoost - dt);
     this.petMeter += (0 - this.petMeter) * (1 - Math.exp(-dt * 0.8));

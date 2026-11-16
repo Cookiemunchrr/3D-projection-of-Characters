@@ -13,6 +13,10 @@ const _e = new THREE.Euler();
 const _q = new THREE.Quaternion();
 const clamp = THREE.MathUtils.clamp;
 const smooth = (t) => { const c = clamp(t, 0, 1); return c * c * (3 - 2 * c); };
+// 0 → 1 over `rise`, held for `hold`, back to 0 over `fall` (seconds)
+const envelope = (t, rise, hold, fall) => smooth(t / rise) * (1 - smooth((t - rise - hold) / fall));
+// slow, never-quite-repeating wander in -1 … 1
+const drift = (T, a, b, phase = 0) => Math.sin(T * a + phase) * 0.6 + Math.sin(T * b + phase * 1.7 + 1.3) * 0.4;
 
 function rot(pose, bone, x = 0, y = 0, z = 0) {
   pose.q[bone].setFromEuler(_e.set(x * D, y * D, z * D, 'XYZ'));
@@ -58,11 +62,16 @@ function crouch(pose, m, amount) {
 
 function standBase(pose, c, swayAmount = 1) {
   const sway = Math.sin(c.T * 0.9) * swayAmount;
-  pose.hips.x = sway * 0.004;
-  rot(pose, 'hips', 0, 0, sway * 1.2);
-  rot(pose, 'spine', 1.5, 0, -sway * 1.0);
-  leg(pose, 'left', { out: 2.5 });
-  leg(pose, 'right', { out: 2.5 });
+  // nobody stands square for long: the weight wanders from one leg to the
+  // other, the hip on that side rises and the free knee softens
+  const shift = drift(c.T, 0.23, 0.11) * swayAmount;
+  const onLeft = Math.max(0, shift);
+  const onRight = Math.max(0, -shift);
+  pose.hips.x = sway * 0.004 + shift * 0.011;
+  rot(pose, 'hips', 0, 0, sway * 1.2 + shift * 2.4);
+  rot(pose, 'spine', 1.5, 0, -sway * 1.0 - shift * 2.8);
+  leg(pose, 'left', { out: 2.5 + onRight * 2.5, fwd: onRight * 5, knee: onRight * 9, foot: -onRight * 4 });
+  leg(pose, 'right', { out: 2.5 + onLeft * 2.5, fwd: onLeft * 5, knee: onLeft * 9, foot: -onLeft * 4 });
 }
 
 function sitBase(pose, c) {
@@ -83,9 +92,10 @@ const CLIPS = {
   idle(pose, c) {
     standBase(pose, c);
     const breathe = Math.sin(c.T * 1.8);
-    arm(pose, 'left', { down: 76 + breathe, fwd: 2, twist: 12, bend: 14 });
-    arm(pose, 'right', { down: 76 + breathe, fwd: 2, twist: 12, bend: 14 });
-    rot(pose, 'head', 0, 0, Math.sin(c.T * 0.5) * 1.5);
+    arm(pose, 'left', { down: 76 + breathe, fwd: 2 + drift(c.T, 0.31, 0.17, 1) * 2.5, twist: 12, bend: 14 + drift(c.T, 0.27, 0.13, 2) * 3 });
+    arm(pose, 'right', { down: 76 + breathe, fwd: 2 + drift(c.T, 0.29, 0.19, 3) * 2.5, twist: 12, bend: 14 + drift(c.T, 0.25, 0.15, 4) * 3 });
+    // the gaze drifts a little even when nothing is going on
+    rot(pose, 'head', drift(c.T, 0.21, 0.37, 5) * 2, drift(c.T, 0.17, 0.09, 6) * 5, Math.sin(c.T * 0.5) * 1.5);
     return { look: 1 };
   },
 
@@ -200,6 +210,200 @@ const CLIPS = {
     rot(pose, 'head', 2, -10, -3);
     pose.expr.smug = 1;
     return { look: 0.15, holo: smooth(c.t * 3) };
+  },
+
+  // ---- idle variety --------------------------------------------------------
+
+  // arms overhead, lean back, yawn
+  stretch(pose, c) {
+    const e = envelope(c.t, 0.9, 1.7, 0.9);
+    standBase(pose, c, 1 - e * 0.8);
+    pose.hips.y += 0.008 * e;
+    rot(pose, 'spine', 1.5 - 9 * e, 0, 0);
+    rot(pose, 'chest', -6 * e, 0, 0);
+    const wobble = Math.sin(c.t * 2.4) * 4 * e;
+    armRaise(pose, 'left', -72 + e * 148 + wobble, e * 16, 4 * e);
+    armRaise(pose, 'right', -72 + e * 148 - wobble, e * 16, 4 * e);
+    rot(pose, 'head', -9 * e, 0, wobble * 0.5);
+    pose.expr.sleepy = e * 0.85;
+    pose.expr.mouth = envelope(c.t, 1.1, 0.9, 0.6) * 0.55;
+    return { look: 1 - e, noBlink: e > 0.4 };
+  },
+
+  // hand to the chin, other arm across the waist
+  think(pose, c) {
+    standBase(pose, c, 0.5);
+    arm(pose, 'right', { down: 82, fwd: 68, twist: 62, bend: 140 });
+    arm(pose, 'left', { down: 74, fwd: 20, twist: 78, bend: 92 });
+    rot(pose, 'head', 5, 4, -6 + Math.sin(c.T * 0.6) * 2);
+    pose.expr.smug = 0.25;
+    return { look: 0.35 };
+  },
+
+  // hands behind the back, rocking heel to toe and looking around
+  rock(pose, c) {
+    const r = Math.sin(c.T * 1.7);
+    standBase(pose, c, 0.3);
+    pose.hips.z = r * 0.011;
+    pose.hips.y += Math.max(0, r) * 0.006;
+    rot(pose, 'hips', r * 2.2, 0, 0);
+    leg(pose, 'left', { out: 2.5, fwd: r * 2.2, foot: -r * 7 });
+    leg(pose, 'right', { out: 2.5, fwd: r * 2.2, foot: -r * 7 });
+    arm(pose, 'left', { down: 84, fwd: -28, twist: -24, bend: 36 });
+    arm(pose, 'right', { down: 84, fwd: -28, twist: -24, bend: 36 });
+    rot(pose, 'head', -3, drift(c.T, 0.5, 0.23) * 12, r * 1.5);
+    return { look: 0.45 };
+  },
+
+  // leaning in for a closer look at the screen, hands on the knees
+  peek(pose, c) {
+    standBase(pose, c, 0.2);
+    crouch(pose, c.m, 0.2);
+    rot(pose, 'spine', 26, 0, 0);
+    rot(pose, 'chest', 8, 0, 0);
+    arm(pose, 'left', { down: 84, fwd: 34, twist: 16, bend: 8 });
+    arm(pose, 'right', { down: 84, fwd: 34, twist: 16, bend: 8 });
+    rot(pose, 'neck', -10, 0, 0);
+    rot(pose, 'head', -16, 0, Math.sin(c.T * 0.8) * 4);
+    pose.expr.surprised = 0.2;
+    return { look: 1 };
+  },
+
+  // idly swinging a foot at nothing
+  kick(pose, c) {
+    const e = envelope(c.t, 0.35, 0.9, 0.5);
+    const swing = Math.sin(clamp((c.t - 0.3) / 1.1, 0, 1) * Math.PI * 2);
+    standBase(pose, c, 0.2);
+    pose.hips.x = 0.014 * e;
+    rot(pose, 'hips', 0, 0, 3.5 * e);
+    rot(pose, 'spine', 1.5, 0, -4 * e);
+    leg(pose, 'left', { out: 1.5 });
+    leg(pose, 'right', { out: 4 * e, fwd: (8 + swing * 26) * e, knee: (10 - swing * 8) * e, foot: -10 * e });
+    arm(pose, 'left', { down: 84, fwd: -24, twist: -20, bend: 32 });
+    arm(pose, 'right', { down: 84, fwd: -24, twist: -20, bend: 32 });
+    rot(pose, 'head', 8 * e, 0, -3 * e);
+    return { look: 0.3 };
+  },
+
+  // a turn on the spot — the brain supplies the rotation
+  spin(pose, c) {
+    const e = envelope(c.t, 0.3, 1.0, 0.4);
+    standBase(pose, c, 0);
+    pose.hips.y += 0.01 * e;
+    armRaise(pose, 'left', -72 + e * 58, 6 * e, 0);
+    armRaise(pose, 'right', -72 + e * 58, 6 * e, 0);
+    leg(pose, 'left', { out: 2, foot: 10 * e });
+    leg(pose, 'right', { out: 2 + 6 * e, fwd: 6 * e, knee: 16 * e, foot: 10 * e });
+    pose.expr.joy = e * 0.8;
+    return { look: 0 };
+  },
+
+  // ---- reactions -----------------------------------------------------------
+
+  shrug(pose, c) {
+    const e = envelope(c.t, 0.25, 0.65, 0.45);
+    standBase(pose, c, 0.4);
+    arm(pose, 'left', { down: 76 - 10 * e, fwd: 8 * e, twist: 12 - 46 * e, bend: 14 + 62 * e });
+    arm(pose, 'right', { down: 76 - 10 * e, fwd: 8 * e, twist: 12 - 46 * e, bend: 14 + 62 * e });
+    rot(pose, 'head', 2 * e, 0, 8 * e);
+    pose.expr.smug = e * 0.8;
+    return { look: 1 };
+  },
+
+  nod(pose, c) {
+    const e = envelope(c.t, 0.15, 0.85, 0.3);
+    standBase(pose, c, 0.6);
+    arm(pose, 'left', { down: 76, fwd: 2, twist: 12, bend: 14 });
+    arm(pose, 'right', { down: 76, fwd: 2, twist: 12, bend: 14 });
+    rot(pose, 'neck', (3 + Math.sin(c.t * 11) * 4) * e, 0, 0);
+    rot(pose, 'head', (4 + Math.sin(c.t * 11) * 8) * e, 0, 0);
+    pose.expr.joy = e * 0.5;
+    return { look: 1 };
+  },
+
+  laugh(pose, c) {
+    const e = envelope(c.t, 0.2, 1.5, 0.5);
+    const bounce = Math.sin(c.t * 17);
+    standBase(pose, c, 0.4);
+    pose.hips.y -= Math.abs(bounce) * 0.004 * e;
+    rot(pose, 'spine', 1.5 + (6 + bounce * 2.5) * e, 0, 0);
+    rot(pose, 'chest', bounce * 2 * e, 0, 0);
+    arm(pose, 'left', { down: 74, fwd: 10 * e, twist: 20, bend: 18 + 22 * e + bounce * 3 * e });
+    arm(pose, 'right', { down: 80, fwd: 46 * e, twist: 12 + 60 * e, bend: 14 + 122 * e });
+    rot(pose, 'head', (-7 + bounce * 2) * e, 0, 4 * e);
+    pose.expr.joy = e;
+    pose.expr.mouth = 0.75 * e;
+    return { look: 1 };
+  },
+
+  cheer(pose, c) {
+    const e = envelope(c.t, 0.25, 1.2, 0.5);
+    const hop = Math.abs(Math.sin(c.t * 8.5));
+    standBase(pose, c, 0);
+    crouch(pose, c.m, (1 - hop) * 0.16 * e);
+    pose.hips.y += hop * 0.04 * e;
+    armRaise(pose, 'left', -72 + e * 138 + Math.sin(c.t * 17) * 6 * e, 18 * e, 0);
+    armRaise(pose, 'right', -72 + e * 138 - Math.sin(c.t * 17) * 6 * e, 18 * e, 0);
+    rot(pose, 'head', -6 * e, 0, 0);
+    pose.expr.joy = e;
+    pose.expr.mouth = 0.7 * e;
+    return { look: 1 };
+  },
+
+  clap(pose, c) {
+    const e = envelope(c.t, 0.3, 1.6, 0.5);
+    const beat = Math.sin(c.t * 15);
+    standBase(pose, c, 0.3);
+    // hands meet well out in front, clear of the chest whatever the build
+    arm(pose, 'left', { down: 76 - 8 * e, fwd: 62 * e, twist: 12 + 46 * e, bend: 14 + (64 + beat * 9) * e });
+    arm(pose, 'right', { down: 76 - 8 * e, fwd: 62 * e, twist: 12 + 46 * e, bend: 14 + (64 + beat * 9) * e });
+    rot(pose, 'head', 2 * e, 0, Math.sin(c.t * 3) * 4 * e);
+    pose.expr.joy = e;
+    return { look: 1 };
+  },
+
+  bow(pose, c) {
+    const e = envelope(c.t, 0.6, 0.9, 0.8);
+    standBase(pose, c, 1 - e);
+    rot(pose, 'spine', 1.5 + 30 * e, 0, 0);
+    rot(pose, 'chest', 13 * e, 0, 0);
+    rot(pose, 'neck', 6 * e, 0, 0);
+    rot(pose, 'head', 8 * e, 0, 0);
+    arm(pose, 'left', { down: 78, fwd: 2 + 16 * e, twist: 12 + 34 * e, bend: 14 + 22 * e });
+    arm(pose, 'right', { down: 78, fwd: 2 + 16 * e, twist: 12 + 34 * e, bend: 14 + 22 * e });
+    pose.expr.blink = e > 0.5 ? 1 : 0;
+    return { look: 1 - e };
+  },
+
+  // ---- character moves (see characters.js) ---------------------------------
+
+  // Remielle: hands clasped before the chest, head bowed, eyes closed
+  pray(pose, c) {
+    standBase(pose, c, 0.25);
+    arm(pose, 'left', { down: 72, fwd: 62, twist: 54, bend: 96 });
+    arm(pose, 'right', { down: 72, fwd: 62, twist: 54, bend: 96 });
+    rot(pose, 'neck', 8, 0, 0);
+    rot(pose, 'head', 12 + Math.sin(c.T * 0.9) * 1.5, 0, 0);
+    pose.expr.blink = 1;
+    return { look: 0, noBlink: true, breathe: 0.6 };
+  },
+
+  // Remielle: one foot drawn back, a dip of the knees, skirt held out
+  curtsy(pose, c) {
+    const e = envelope(c.t, 0.6, 0.9, 0.8);
+    const m = c.m;
+    standBase(pose, c, 1 - e);
+    const a = 20 * e;
+    const b = 40 * e;
+    pose.hips.y -= m.upperLeg * (1 - Math.cos(a * D)) + m.lowerLeg * (1 - Math.cos((b - a) * D));
+    leg(pose, 'left', { out: 3, fwd: a, knee: b, foot: a - b });
+    leg(pose, 'right', { out: 3 - 8 * e, fwd: a - 26 * e, knee: b + 4 * e, foot: 38 * e, turn: 14 * e });
+    arm(pose, 'left', { down: 76 - 20 * e, fwd: 2 - 8 * e, twist: 12 - 26 * e, bend: 14 + 16 * e });
+    arm(pose, 'right', { down: 76 - 20 * e, fwd: 2 - 8 * e, twist: 12 - 26 * e, bend: 14 + 16 * e });
+    rot(pose, 'spine', 1.5 + 7 * e, 0, 0);
+    rot(pose, 'head', 10 * e, 0, 3 * e);
+    pose.expr.joy = e * 0.5;
+    return { look: 1 - e * 0.6 };
   },
 
   drag(pose, c) {

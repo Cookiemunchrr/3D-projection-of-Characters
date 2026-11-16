@@ -2,6 +2,7 @@
 // Electron window runs). Needs Playwright + Chromium available.
 //   npm test
 //   PET_FIXTURES=/dir/with/models npm test   # also load every model in there
+//   PET_MOTION=dance/dance.vmd               # ...and play this motion (path inside PET_FIXTURES) on the MMD ones
 import { readdir } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { serve, launch } from './harness.mjs';
@@ -105,7 +106,8 @@ try {
   const bad = await page.evaluate(async () => {
     const { brain, animator } = window.__pet;
     const problems = [];
-    for (const name of ['idle', 'smug', 'look', 'sit', 'game', 'sleep', 'gum', 'hack', 'wave', 'jump', 'land']) {
+    for (const name of ['idle', 'smug', 'look', 'sit', 'game', 'sleep', 'gum', 'hack', 'wave', 'jump', 'land',
+      'stretch', 'think', 'rock', 'peek', 'kick', 'spin', 'shrug', 'nod', 'laugh', 'cheer', 'clap', 'bow', 'pray', 'curtsy']) {
       brain.enter(name);
       await new Promise((r) => setTimeout(r, 350));
       if (brain.state !== name) problems.push(`${name}: state is ${brain.state}`);
@@ -151,6 +153,38 @@ try {
       });
       check(info.kind !== 'builtin' && info.alpha > 200,
         `${model}: loaded as ${info.kind}, humanoid=${info.humanoid}, physics=${info.physics}`);
+      if (info.kind === 'mmd' && info.physics === true) {
+        // hair / cloth must advance in real time whatever the frame rate is
+        const rate = await mp.evaluate(() => new Promise((resolve) => {
+          const world = window.__pet.avatar.physics.world;
+          const step = world.stepSimulation.bind(world);
+          let simulated = 0;
+          world.stepSimulation = (t, n, f) => { simulated += t; return step(t, n, f); };
+          const t0 = performance.now();
+          setTimeout(() => {
+            delete world.stepSimulation;
+            resolve(simulated / ((performance.now() - t0) / 1000));
+          }, 1500);
+        }));
+        check(rate > 0.2 && rate < 1.1, `${model}: physics keeps to real time (${rate.toFixed(2)}x)`);
+      }
+      if (info.kind === 'mmd' && process.env.PET_MOTION) {
+        const motionUrl = `/fixtures/${process.env.PET_MOTION.split('\\').join('/')}`;
+        await mp.evaluate((url) => window.__pet.setMotion({ url, ext: 'vmd', name: url.split('/').pop(), audio: null }, true), motionUrl);
+        await mp.waitForFunction(() => window.__pet.brain.state === 'dance' && window.__pet.brain.stateTime > 1.5, null, { timeout: 120000 });
+        const dance = await mp.evaluate(() => {
+          const { avatar, motion } = window.__pet;
+          const bones = avatar.mesh.skeleton.bones;
+          const posed = bones.filter((b) => Math.abs(b.quaternion.w) < 0.9999).length;
+          const finite = bones.every((b) => Number.isFinite(b.quaternion.x + b.position.y));
+          return { posed, finite, duration: motion.duration, playing: avatar.motionPlaying };
+        });
+        check(dance.playing && dance.finite && dance.posed > 10 && dance.duration > 1,
+          `${model}: dances to ${process.env.PET_MOTION} (${dance.posed} bones posed, ${dance.duration.toFixed(1)} s)`);
+        await mp.evaluate(() => window.__pet.brain.enter('idle'));
+        await mp.waitForTimeout(700);
+        check(await mp.evaluate(() => !window.__pet.avatar.motionPlaying), `${model}: stops dancing when interrupted`);
+      }
       await mp.evaluate(() => window.__pet.brain.act('game'));
       await mp.waitForTimeout(1200);
       check(mp.errors.length === 0, `${model}: animates without errors${mp.errors.length ? `: ${mp.errors.join(' | ')}` : ''}`);

@@ -6,12 +6,13 @@
   "private": true,
   "license": "MIT",
   "scripts": {
+    "postinstall": "node scripts/ensure-electron.mjs",
     "build": "node scripts/build.mjs",
-    "start": "node scripts/build.mjs && electron .",
+    "start": "node scripts/ensure-electron.mjs && node scripts/build.mjs && electron .",
     "web": "node scripts/build.mjs --serve",
     "test": "node scripts/build.mjs && node test/smoke.mjs",
     "pack": "node scripts/build.mjs && electron-packager . SilverWolfPet --out release --overwrite --icon assets/icon --ignore=\"^/(test|release|scripts|src|docs|\\.github)($|/)\" --ignore=\"^/models/(?!README)\"",
-    "test:electron": "node scripts/build.mjs && node test/electron-smoke.mjs"
+    "test:electron": "node scripts/ensure-electron.mjs && node scripts/build.mjs && node test/electron-smoke.mjs"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",

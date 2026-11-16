@@ -134,18 +134,40 @@ export class RetargetRig {
 
 // ---- bone-name auto mapping -------------------------------------------------
 
-// MMD (PMX / PMD) standard Japanese bone names. Earlier entries win.
-const MMD_NAMES = {
-  hips: ['腰', 'グルーブ', 'センター'],
-  spine: ['上半身'],
-  chest: ['上半身2', '上半身２'],
-  neck: ['首'],
-  head: ['頭'],
-  leftUpperArm: ['左腕'], leftLowerArm: ['左ひじ'], leftHand: ['左手首'],
-  rightUpperArm: ['右腕'], rightLowerArm: ['右ひじ'], rightHand: ['右手首'],
-  leftUpperLeg: ['左足'], leftLowerLeg: ['左ひざ'], leftFoot: ['左足首'],
-  rightUpperLeg: ['右足'], rightLowerLeg: ['右ひざ'], rightFoot: ['右足首'],
+// MMD (PMX / PMD) bone names: the standard Japanese ones first, then the
+// Chinese and English renames that edited / re-exported models often carry.
+// Earlier entries win.
+const MMD_SIDED = {
+  UpperArm: ['腕', '臂', '手臂', '上臂', 'arm', 'upperarm'],
+  LowerArm: ['ひじ', '肘', '手肘', 'elbow', 'lowerarm', 'forearm'],
+  Hand: ['手首', '手腕', 'wrist', 'hand'],
+  UpperLeg: ['足', '腿', '大腿', 'leg', 'upperleg', 'thigh'],
+  LowerLeg: ['ひざ', '膝', '膝盖', '小腿', 'knee', 'lowerleg'],
+  Foot: ['足首', '脚踝', '脚腕', '足腕', '脚', 'ankle', 'foot'],
 };
+const MMD_SIDES = { left: ['左', 'left', 'l'], right: ['右', 'right', 'r'] };
+
+const MMD_NAMES = {
+  hips: ['腰', 'グルーブ', 'センター', '中心', 'waist', 'hips', 'groove', 'center'],
+  spine: ['上半身', '上半身1', 'upperbody', 'spine'],
+  chest: ['上半身2', '上半身3', 'upperbody2', 'chest'],
+  neck: ['首', '颈', '脖子', 'neck'],
+  head: ['頭', '头', 'head'],
+};
+for (const [side, marks] of Object.entries(MMD_SIDES)) {
+  for (const [part, bases] of Object.entries(MMD_SIDED)) {
+    const names = [];
+    // 左腕 / leftarm / larm, then arm_L / arm.L style suffixes
+    for (const base of bases) for (const mark of marks) names.push(mark + base);
+    for (const base of bases) for (const mark of marks) names.push(base + mark);
+    MMD_NAMES[side + part] = names;
+  }
+}
+
+// Fold width variants (ｾﾝﾀｰ → センター, ２ → 2), case and separators.
+function mmdCanon(name) {
+  return name.normalize('NFKC').toLowerCase().replace(/[\s_.\-:]+/g, '');
+}
 
 function isAncestor(ancestor, node) {
   for (let n = node.parent; n; n = n.parent) if (n === ancestor) return true;
@@ -154,13 +176,20 @@ function isAncestor(ancestor, node) {
 
 export function mapMMDBones(bones) {
   const byName = new Map();
-  for (const b of bones) if (!byName.has(b.name)) byName.set(b.name, b);
+  for (const b of bones) {
+    const key = mmdCanon(b.name);
+    if (key && !byName.has(key)) byName.set(key, b);
+  }
   const map = {};
+  const taken = new Set();
   for (const [name, candidates] of Object.entries(MMD_NAMES)) {
     for (const c of candidates) {
-      if (byName.has(c)) { map[name] = byName.get(c); break; }
+      const bone = byName.get(c);
+      if (bone && !taken.has(bone)) { map[name] = bone; taken.add(bone); break; }
     }
   }
+  // 上半身 is the spine only when a second upper-body bone exists above it.
+  if (map.spine && map.chest && !isAncestor(map.spine, map.chest)) delete map.chest;
   // The hips bone must carry both the legs and the upper body.
   if (map.leftUpperLeg && map.spine) {
     for (const c of MMD_NAMES.hips) {

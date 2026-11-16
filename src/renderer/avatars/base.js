@@ -98,6 +98,8 @@ export class Avatar {
     this.humanoid = true;
     this.metrics = defaultMetrics();
     this.wantsOutline = true;
+    this.lighting = 'studio'; // see Stage.setLighting
+    this.halfWidth = 0.5; // widest point from the centre line at rest, in body heights
   }
 
   /** @param {Pose} pose */
@@ -133,16 +135,41 @@ export function disposeObject(root) {
   });
 }
 
+// Bounding box of the parts of a mesh that are actually drawn. Models often
+// carry geometry that starts fully transparent and is switched on by a morph
+// (wings, effects, alternate outfits); counting it would shrink the character
+// to a fraction of the window.
+export function visibleBounds(mesh) {
+  const box = new THREE.Box3();
+  const { geometry } = mesh;
+  const position = geometry && geometry.attributes.position;
+  if (!position || !geometry.groups.length) return box;
+  const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+  const index = geometry.index;
+  const v = new THREE.Vector3();
+  for (const group of geometry.groups) {
+    const material = materials[group.materialIndex];
+    if (!material || material.visible === false || material.opacity <= 0.01) continue;
+    const end = Math.min(group.start + group.count, index ? index.count : position.count);
+    for (let i = group.start; i < end; i += 1) {
+      box.expandByPoint(v.fromBufferAttribute(position, index ? index.getX(i) : i));
+    }
+  }
+  return box;
+}
+
 // Scale `content` so it is 1 unit tall with feet on y = 0, centred on x/z.
 // `floorAtOrigin` trusts the model's own origin as the floor (MMD / VRM are
 // authored that way) instead of the lowest vertex.
-// Returns the wrapping group (add that to the avatar root).
-export function fitToUnitHeight(content, centerHint = null, floorAtOrigin = false) {
+// `bounds` overrides the measured box (see visibleBounds) when it is not empty.
+// Returns the wrapping group (add that to the avatar root), the scale applied
+// and how far the content reaches sideways from the centre, in body heights.
+export function fitToUnitHeight(content, centerHint = null, floorAtOrigin = false, bounds = null) {
   const fit = new THREE.Group();
   fit.add(content);
   fit.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(content);
-  if (box.isEmpty()) return { fit, scale: 1 };
+  const box = bounds && !bounds.isEmpty() ? bounds : new THREE.Box3().setFromObject(content);
+  if (box.isEmpty()) return { fit, scale: 1, halfWidth: 0.5 };
   const floor = floorAtOrigin && box.max.y > 0 ? 0 : box.min.y;
   const height = Math.max(1e-6, box.max.y - floor);
   const scale = 1 / height;
@@ -151,5 +178,6 @@ export function fitToUnitHeight(content, centerHint = null, floorAtOrigin = fals
   fit.scale.setScalar(scale);
   fit.position.set(-cx * scale, -floor * scale, -cz * scale);
   fit.updateMatrixWorld(true);
-  return { fit, scale };
+  const halfWidth = Math.max(box.max.x - cx, cx - box.min.x) * scale;
+  return { fit, scale, halfWidth };
 }

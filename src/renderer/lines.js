@@ -85,8 +85,80 @@ const LINES = {
   ],
 };
 
+// The lines above are written for Silver Wolf. These are the neutral ones: a
+// friendly desktop companion with no particular backstory. Characters without a
+// voice of their own use them, and they fill any gap in a character's table.
+const GENERIC = {
+  greetMorning: ['Good morning! Ready when you are.', 'Morning. Let\'s make it a good one.'],
+  greetDay: ['Hi again! I\'ll be right here.', 'Oh, hello! I was wondering when you\'d be back.', 'Good to see you.'],
+  greetNight: ['Working late? I\'ll keep you company.', 'It\'s quiet at this hour. I like it.'],
+  click: ['Yes?', 'Hm? Did you need something?', 'That tickles.', 'I\'m here, I\'m here.', 'Hello to you too.'],
+  pet: ['Hehe… that\'s nice.', 'Mm. A little longer?', 'You\'re in a good mood today.'],
+  drag: ['Wah— careful!', 'Where are we going?', 'Hey, I can walk, you know!'],
+  land: ['Phew. Landed.', 'Soft landing.', 'A little warning next time?'],
+  bigDrop: ['That was a long way down…', 'Let\'s not do that again.'],
+  game: ['Just one more round…', 'Ooh, so close!', 'New record!', 'Don\'t tell anyone I\'m slacking off.'],
+  gumPop: ['…Pop.', 'Oops.'],
+  hack: ['Let me take a look at this…', 'Hmm, interesting.', 'Almost got it.'],
+  idle: [
+    'What are you working on?',
+    'Don\'t forget to stretch.',
+    'It\'s nice just being here.',
+    'Have you had some water lately?',
+    'Take your time. I\'m not going anywhere.',
+  ],
+  walk: ['Just stretching my legs.', 'I\'ll be right back.'],
+  wake: ['Mm… I wasn\'t sleeping.', 'Oh— did I doze off?'],
+  jump: ['Yay!', 'Here we go!', 'Hup!'],
+  model: ['How do I look?', 'A new look! I like it.'],
+  modelError: ['That file didn\'t load, so I\'m back to my default look.'],
+  lateNight: ['It\'s very late. Maybe wrap up soon?', 'You should rest too, you know.'],
+  stretch: ['Mmm… that\'s better.', 'Stretch break. You too.'],
+  dance: ['Watch this!', 'I love this one.'],
+};
+LINES.stretch = ['Buffering… done.', 'Even max level needs a stretch.'];
+LINES.dance = ['Rhythm game, real-life edition.', 'Full combo incoming.'];
+
+// Remielle: gentle, a little formal, fond of whoever she is keeping company.
+// Anything not listed here falls back to the neutral lines.
+const REMIELLE = {
+  greetMorning: ['Good morning. I hope you slept well.', 'The light is lovely this morning, isn\'t it?'],
+  greetDay: ['Welcome back. I kept your place for you.', 'There you are. Shall we begin?'],
+  greetNight: ['Still awake? Then I will stay up with you.', 'The night is quiet. Let\'s not waste it.'],
+  click: ['Yes? I\'m listening.', 'You called?', 'Oh! You startled me.', 'How may I help?'],
+  pet: ['That\'s… rather nice, actually.', 'My feathers — gently, please.', 'You may continue.'],
+  drag: ['Oh my— where are you taking me?', 'I do have wings, you know!', 'Careful, please!'],
+  land: ['Gracefully done, I think.', 'There. No harm done.'],
+  bigDrop: ['I would have flown, had you warned me.'],
+  idle: [
+    'Take a breath. You are doing well.',
+    'I\'ll keep watch. You keep going.',
+    'Have you rested your eyes lately?',
+    'It\'s peaceful here beside you.',
+  ],
+  walk: ['A short stroll. I won\'t go far.'],
+  wake: ['Forgive me, I only closed my eyes for a moment.'],
+  jump: ['Up we go!', 'Light as a feather!'],
+  model: ['A change of dress. Does it suit me?'],
+  lateNight: ['It is very late. Even angels need sleep — and so do you.'],
+  stretch: ['Ah… my wings were getting stiff.'],
+  dance: ['May I have this dance?', 'Watch closely, now.'],
+  pray: ['…', 'A small prayer, for your day.'],
+  curtsy: ['At your service.', 'Charmed.'],
+};
+
+/** Line tables by voice id; see characters.js for who uses which. */
+export const VOICES = { silverwolf: LINES, remielle: REMIELLE, neutral: GENERIC };
+
+let voice = LINES;
+
+/** Switch whose lines are spoken. Unknown ids get the neutral voice. */
+export function setVoice(id) {
+  voice = VOICES[id] || GENERIC;
+}
+
 export function line(key) {
-  return pick(LINES[key] || LINES.idle);
+  return pick(voice[key] || GENERIC[key] || voice.idle || GENERIC.idle);
 }
 
 export function greeting(date = new Date()) {
