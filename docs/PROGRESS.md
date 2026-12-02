@@ -18,7 +18,8 @@ log when done.
   offline companion agent (chat, moods, local memory).
 - **Checks:** `npm run lint` clean; `npm run test:unit` (49 tests),
   `npm test` (browser smoke) and
-  `npm run test:electron` pass on macOS (arm64, Node 26). With
+  `npm run test:electron` pass on macOS (arm64, Node 26) and on Ubuntu
+  24.04 with Node 22 (GitHub Actions CI, `.github/workflows/ci.yml`). With
   `PET_FIXTURES` + `PET_MOTION` the dance checks pass on the four local MMD
   models with a classic IK motion (IRIS OUT), and on SW999 with a baked
   motion (Lunxian).
@@ -51,6 +52,12 @@ log when done.
   back until they click it (`electron/pet-controller.cjs`, `toggleChat`).
 - [ ] Playwright's matching Chromium must be installed for `npm test`
   (`npx playwright install chromium`), or `PET_CHROMIUM` set.
+- [ ] **`PET_HIDDEN=1` breaks the walking check on Linux.** The hidden
+  window is never shown, and on X11 an unmapped window keeps its position
+  after `setBounds`, so "walking moved the window" fails (x stays put); the
+  other checks pass. CI runs under xvfb without `PET_HIDDEN`. Fix idea: show
+  the window off screen, or at zero opacity, instead of never showing it
+  (`electron/pet-window.cjs`).
 
 ## Next up
 
@@ -69,8 +76,6 @@ log when done.
 - [ ] **Agent Phase 2 — LLM:** provider adapters in the main process, keys in
   `safeStorage`, persona cards, intents as tool calls, budget caps.
 
-- [ ] **CI**: GitHub Actions running `npm run lint` and `npm test` (and
-  `npm run test:electron` under xvfb on Linux) on every pull request.
 - [ ] **Unit tests** with `node:test` for the pure modules: move registry,
   `pose-kit`, `Library`, `sanitizeMoveMenu`, `SettingsStore`, `fitLine`.
 - [ ] **Type checking**: `tsc --checkJs --noEmit` over the JSDoc types, then
@@ -105,6 +110,10 @@ standard.
 
 ## Decisions
 
+- **2026-12-02 — CI runs Electron in its own job, without fixtures.** A slow
+  or broken Electron run should not hide lint / unit / browser results, and
+  the jobs run in parallel. Models and motions are the user's local files,
+  so CI never sees them and the `PET_FIXTURES` dance checks stay local.
 - **2026-12-02 — Her proactive remarks obey "Speech bubbles".** No separate
   quiet switch yet: turning bubbles off already means "don't talk at me".
   Phase 3's proactive remarks (perception) may need their own switch.
@@ -142,6 +151,29 @@ standard.
   Electron can require it; esbuild bundles it for the renderer).
 
 ## Log
+
+### 2026-12-02 (CI)
+
+- **GitHub Actions** (`.github/workflows/ci.yml`) on every pull request,
+  on pushes to `main` / `claude/nice-noether-jo5m34`, and by hand. Ubuntu,
+  Node 22, npm cache from `setup-node`. Two parallel jobs:
+  - *Lint, unit and browser tests:* `npm ci` (with
+    `ELECTRON_SKIP_BINARY_DOWNLOAD`, which `ensure-electron.mjs` honors),
+    `npm run lint`, `npm run test:unit`, then Playwright's Chromium (cached
+    in `~/.cache/ms-playwright`, keyed on the Playwright version; on a hit
+    only `install-deps` runs) and `npm test`.
+  - *Electron smoke test:* `npm ci` (postinstall runs `ensure-electron.mjs`;
+    Electron's download cached in `~/.cache/electron`), Electron's system
+    libraries + xvfb from apt, then `xvfb-run -a npm run test:electron`
+    with `PET_SOFTWARE_GL=1`.
+- Found while replaying the jobs in `ubuntu:24.04` containers (arm64 and
+  amd64, Node 22.23.5): Electron needs GTK 3, which
+  `playwright install-deps chromium` does not install, so the job lists
+  Electron's libraries itself; and `PET_HIDDEN=1` fails the walking check on
+  X11 (see *Known issues*), so CI leaves it unset. With both changes all
+  checks pass in the containers: lint, 49 unit tests, browser smoke, and all
+  10 Electron checks (always-on-top included). Not yet seen on GitHub's
+  runners.
 
 ### 2026-12-02 (agent Phase 1 follow-ups)
 

@@ -200,6 +200,14 @@ and do not snap when a dance starts. `npm run test:electron` drives the real
 Electron window. If Playwright's own Chromium is not installed
 (`npx playwright install chromium`), point `PET_CHROMIUM` at any Chromium binary.
 
+GitHub Actions runs the same checks on every pull request and on pushes to the
+main branch ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)), on
+Ubuntu with Node 22: one job runs `npm run lint`, `npm run test:unit` and
+`npm test`; a second runs `npm run test:electron` under `xvfb-run` with
+`PET_SOFTWARE_GL=1` (software WebGL; no `PET_HIDDEN`, the virtual display is
+already invisible). CI has no models or motions, so the
+`PET_FIXTURES` dance checks run only on your machine.
+
 ```bash
 npm run pack
 ```

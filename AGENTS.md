@@ -25,6 +25,7 @@ read it first, and leave the project in a state the next one can pick up.
 | Electron test | `PET_HIDDEN=1 npm run test:electron` (keeps the window off screen) |
 | Render poses to an image | `node test/shot.mjs out.png "model=/fixtures/<model>" "wave:1200,sit:1500" <fixtures dir>` |
 | Live preview | `npm run web` → http://localhost:5177/ |
+| CI (every pull request) | `.github/workflows/ci.yml`: lint, unit, browser smoke; Electron smoke under `xvfb-run` |
 
 `models/` and `motions/` hold the user's local, git-ignored files. Use them
 as fixtures (copy or clone them into a scratch folder), never commit or
