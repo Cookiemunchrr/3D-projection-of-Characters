@@ -35,20 +35,11 @@ log when done.
   baked pose, if the ankles come closer than the minimum, solve the legs with
   `MMDLegs.solveTo` to separated ankle points. The smoke test reports this
   without failing (`info … baked motion: not enforced`).
-- [ ] The "no leg snap" smoke check measures the per-frame change of the
-  ankle gap, so a long frame stall on a loaded machine could fail it
-  spuriously; consider measuring speed per second instead.
-- [ ] The motion cross-fade is timed with `performance.now()`, not the frame
-  `dt`: after a long stall (window hidden, debugger) a fade can be skipped
-  (`avatars/mmd/mmd-avatar.js`).
 - [ ] Skirt / coat rigid bodies are not reset when a dance starts, so a very
   fast first move can leave cloth on the wrong side of a leg for a moment
   (`avatars/mmd/mmd-physics.js`).
 - [ ] three.js warns that `MMDLoader` / `MMDPhysics` are deprecated (removed
   after r171, the version pinned in `package.json`).
-- [ ] Closing the chat box (Escape or the shortcut) leaves the pet window
-  with the keyboard focus; the app the user was typing in does not get it
-  back until they click it (`electron/pet-controller.cjs`, `toggleChat`).
 - [ ] Playwright's matching Chromium must be installed for `npm test`
   (`npx playwright install chromium`), or `PET_CHROMIUM` set.
 
@@ -105,6 +96,13 @@ standard.
 
 ## Decisions
 
+- **2026-12-02 — Return focus on macOS by hiding the app for a moment.**
+  `blur()` does not hand the keyboard to another app on macOS, and Electron
+  exposes no plain "deactivate"; `app.hide()` followed by `showInactive()` on
+  the pet does, with the pet staying on screen (checked with `lsappinfo`).
+- **2026-12-02 — Test thresholds for motion are per second of animation
+  time,** never per frame, so a slow or stalled machine cannot fail them.
+
 - **2026-12-02 — Her proactive remarks obey "Speech bubbles".** No separate
   quiet switch yet: turning bubbles off already means "don't talk at me".
   Phase 3's proactive remarks (perception) may need their own switch.
@@ -142,6 +140,25 @@ standard.
   Electron can require it; esbuild bundles it for the renderer).
 
 ## Log
+
+### 2026-12-02 (known issues: focus, fade timing, snap check)
+
+- **Closing the chat box gives the keyboard back** to the app the user was
+  in (`pet:chat-closed` → `PetWindow.releaseFocus`). On macOS the menu-bar
+  app has to deactivate: `app.hide()` then `showInactive()` on the pet.
+  Checked in the real app: Finder in front → `--chat` takes the focus →
+  closing returns it to Finder with the pet still visible; without the fix
+  Electron kept it.
+- **MMD cross-fades are timed in frame time** (`update(dt)`, capped at 0.05 s
+  per frame by the app) instead of `performance.now()`, so a stall slows a
+  fade down instead of skipping it.
+- **The "no leg snap" check measures speed** (ankle-gap change per second of
+  animation time, limit 20 rest gaps/s) instead of per-frame steps; smooth
+  starts reach 3.5–8.7, the old snap was about 40. A long frame no longer
+  looks like a snap.
+- ESLint skips `.claude/worktrees/` (other sessions' checkouts inside the
+  repo made `npm run lint` report 150 000 errors from their `dist/` and
+  `node_modules/`).
 
 ### 2026-12-02 (agent Phase 1 follow-ups)
 

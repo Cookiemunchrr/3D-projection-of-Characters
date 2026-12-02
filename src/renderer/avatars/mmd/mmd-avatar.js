@@ -136,7 +136,10 @@ export class MMDAvatar extends Avatar {
     #isMotionPlaying = false;
     #posed; // last finished pose (before physics), the start of the next fade
     #blendFrom;
-    #blendStart = -Infinity;
+    // Seconds into the current cross-fade, counted in frame time (update's dt)
+    // rather than wall-clock time, so a stall (hidden window, debugger) slows a
+    // fade down instead of skipping it.
+    #blendSeconds = Infinity;
     #isDisposed = false;
     #eyeBones = [];
     #eyeYaw = 0;
@@ -359,7 +362,7 @@ export class MMDAvatar extends Avatar {
         this.#playingMotion = source;
         this.#isMotionPlaying = Boolean(source);
         this.#blendFrom.set(this.#posed);
-        this.#blendStart = performance.now();
+        this.#blendSeconds = 0;
         if (this.#legs) {
             // the bones still hold last frame's pose: remember where the feet were
             this.mesh.updateMatrixWorld(true);
@@ -380,7 +383,7 @@ export class MMDAvatar extends Avatar {
     // remember the result for the next fade.
     #blendAndRecordPose() {
         const bones = this.mesh.skeleton.bones;
-        const progress = (performance.now() - this.#blendStart) / (BLEND_SECONDS * 1000);
+        const progress = this.#blendSeconds / BLEND_SECONDS;
         if (progress < 1) {
             const weight = progress * progress * (3 - 2 * progress);
             if (this.#legs) {
@@ -476,11 +479,13 @@ export class MMDAvatar extends Avatar {
     }
 
     /**
-     * Steps the physics on the pose set by applyPose.
+     * Steps the physics on the pose set by applyPose, and advances any
+     * cross-fade by the same frame time.
      *
      * @param {number} dt Seconds since the last frame.
      */
     update(dt) {
+        this.#blendSeconds += Math.max(0, dt);
         const driver = this.#physicsDriver;
         if (driver && driver.isAlive && this.#isPhysicsEnabled && dt > 0) {
             driver.step(dt);

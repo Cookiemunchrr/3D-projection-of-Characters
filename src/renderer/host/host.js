@@ -4,7 +4,8 @@
 // renderer can be previewed and tested without Electron.
 //
 // Every host has: isElectron, init(), setPosition(x, y), setInteractive(on),
-// showMenu(), saveSettings(patch), modelStatus(status), reportFeelings({mood, energy}), dropFile(file),
+// showMenu(), saveSettings(patch), modelStatus(status), reportFeelings({mood, energy}), chatClosed(),
+// dropFile(file),
 // onTick(callback), onCommand(callback), pointerToScreen(event), and
 // loadAgentState() / saveAgentState(data) for the agent's memory.
 import { createElectronHost } from './electron-host.js';

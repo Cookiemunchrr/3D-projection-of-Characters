@@ -7,6 +7,8 @@ import { readdir } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { serve, launch } from './harness.mjs';
 
+/** Fastest the ankle gap may change at the start of a dance, in rest gaps per second of animation time. */
+const MAX_LEG_GAP_SPEED = 20;
 const fixtures = process.env.PET_FIXTURES;
 const server = await serve(fixtures);
 const browser = await launch();
@@ -69,9 +71,10 @@ async function checkDance(page, model) {
             restGap: hasLegs ? gapOf(leftFoot.pos, rightFoot.pos) : null,
             fade: { minGap: Infinity, minAt: '' }, // fading in (first 0.5 s) and back out to idle
             dance: { minGap: Infinity, minAt: '' }, // the rest of the dance
-            maxStep: 0,
+            maxSpeed: 0, // largest change of the gap per second of animation time
         };
         let previous = null;
+        let previousTime = 0;
         const sample = () => {
             if (window.__legs.isDone) {
                 return;
@@ -85,10 +88,15 @@ async function checkDance(page, model) {
                     phase.minGap = gap;
                     phase.minAt = `${brain.state} ${brain.stateTime.toFixed(2)} s`;
                 }
-                if (previous !== null && brain.state === 'dance' && brain.stateTime < 0.6) {
-                    window.__legs.maxStep = Math.max(window.__legs.maxStep, Math.abs(gap - previous));
+                // animation time advances by the frame's capped dt, so a stalled
+                // frame does not look like a snap
+                const time = window.__pet.animator.T;
+                if (previous !== null && brain.state === 'dance' && brain.stateTime < 0.6 && time > previousTime) {
+                    const speed = Math.abs(gap - previous) / (time - previousTime);
+                    window.__legs.maxSpeed = Math.max(window.__legs.maxSpeed, speed);
                 }
                 previous = gap;
+                previousTime = time;
             }
             requestAnimationFrame(sample);
         };
@@ -130,8 +138,12 @@ async function checkDance(page, model) {
         } else {
             console.log(`info ${danceLabel}, baked motion: not enforced`);
         }
-        check(legs.maxStep < legs.restGap / 2,
-                `${model}: no leg snap when the dance starts (largest frame step ${legs.maxStep.toFixed(3)})`);
+        // Measured per second of animation time, so a stalled frame does not
+        // count: smooth starts reach up to about 9 rest gaps per second on the
+        // local models; the old first-frame snap was about 40.
+        const restGapsPerSecond = legs.maxSpeed / legs.restGap;
+        check(restGapsPerSecond < MAX_LEG_GAP_SPEED,
+                `${model}: no leg snap when the dance starts (fastest ${restGapsPerSecond.toFixed(1)} rest gaps/s)`);
     }
     check(await page.evaluate(() => !window.__pet.avatar.isMotionPlaying), `${model}: stops dancing when interrupted`);
 }

@@ -285,6 +285,26 @@ class PetWindow {
         this.#window.focus();
     }
 
+    /**
+     * Gives the keyboard back to the app the user was in before the chat box
+     * took it. Does nothing when the pet window does not have the focus.
+     *
+     * @param {Electron.App} app The app (on macOS the whole app must step back).
+     */
+    releaseFocus(app) {
+        if (!this.exists || this.#isHidden || !this.#window.isFocused()) {
+            return;
+        }
+        if (process.platform === 'darwin') {
+            // a menu-bar app has to deactivate for macOS to refocus the previous
+            // app: hide the app, then show the pet again without activating it
+            app.hide();
+            this.#window.showInactive();
+        } else {
+            this.#window.blur();
+        }
+    }
+
     /** Hides the window. */
     hide() {
         if (this.exists) {

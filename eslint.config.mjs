@@ -83,7 +83,8 @@ const DOC_RULES = {
 };
 
 export default [
-    { ignores: ['dist/**', 'release/**', 'node_modules/**', 'models/**', 'motions/**'] },
+    // .claude/worktrees: other sessions' checkouts of this repo (with their own dist/ and node_modules/)
+    { ignores: ['dist/**', 'release/**', 'node_modules/**', 'models/**', 'motions/**', '.claude/worktrees/**'] },
     js.configs.recommended,
     {
         files: ['**/*.js', '**/*.mjs', '**/*.cjs'],

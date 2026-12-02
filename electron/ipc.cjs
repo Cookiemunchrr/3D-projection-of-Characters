@@ -32,6 +32,8 @@ function registerIpc(controller) {
 
     ipcMain.on('pet:model-status', (_event, status) => controller.handleModelStatus(status));
 
+    ipcMain.on('pet:chat-closed', () => controller.releaseChatFocus());
+
     ipcMain.on('pet:feelings', (_event, feelings) => controller.handleFeelings(feelings));
 
     ipcMain.handle('pet:agent-load', () => controller.agentStore.load());

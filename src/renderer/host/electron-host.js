@@ -16,6 +16,7 @@ export function createElectronHost(api) {
         saveSettings: (patch) => api.saveSettings(patch),
         modelStatus: (status) => api.modelStatus(status),
         reportFeelings: (feelings) => api.reportFeelings(feelings),
+        chatClosed: () => api.chatClosed(),
         dropFile: (file) => api.dropFile(file),
         onTick: (callback) => api.onTick(callback),
         onCommand: (callback) => api.onCommand(callback),

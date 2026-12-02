@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('petHost', {
     saveSettings: (patch) => ipcRenderer.send('pet:save-settings', patch),
     modelStatus: (status) => ipcRenderer.send('pet:model-status', status),
     reportFeelings: (feelings) => ipcRenderer.send('pet:feelings', feelings),
+    chatClosed: () => ipcRenderer.send('pet:chat-closed'),
     dropFile: (file) => ipcRenderer.send('pet:model-path', webUtils.getPathForFile(file)),
     onTick: (cb) => ipcRenderer.on('pet:tick', (_e, tick) => cb(tick)),
     onCommand: (cb) => ipcRenderer.on('pet:command', (_e, command) => cb(command)),

@@ -1,5 +1,6 @@
 // The text box for talking to her: opens below her feet from the menu ("Talk
-// to her…"), sends on Enter, closes on Escape or after a while unused.
+// to her…") or the chat shortcut, sends on Enter, closes on Escape, the
+// shortcut or after a while unused.
 
 const IDLE_CLOSE_MS = 90000;
 const MAX_LENGTH = 500;
@@ -11,13 +12,15 @@ export class ChatInput {
     /**
      * Wires the form.
      *
-     * @param {{form: HTMLFormElement, input: HTMLInputElement, onSubmit: (text: string) => void}} parts The form,
-     *         its text field, and what to do with a message.
+     * @param {{form: HTMLFormElement, input: HTMLInputElement, onSubmit: (text: string) => void,
+     *         onClose?: () => void}} parts The form, its text field, what to do with a message, and what to do
+     *         once the box has closed.
      */
-    constructor({ form, input, onSubmit }) {
+    constructor({ form, input, onSubmit, onClose = () => {} }) {
         this.#form = form;
         this.#input = input;
         this.#onSubmit = onSubmit;
+        this.#onClose = onClose;
         input.maxLength = MAX_LENGTH;
         form.addEventListener('submit', (event) => {
             event.preventDefault();
@@ -34,6 +37,7 @@ export class ChatInput {
     #form;
     #input;
     #onSubmit;
+    #onClose;
     #idleTimer = null;
 
     /** Whether the box is open (the window then takes the mouse and keyboard). */
@@ -48,11 +52,15 @@ export class ChatInput {
         this.#restartIdleTimer();
     }
 
-    /** Closes the box. */
+    /** Closes the box (and tells the owner, if it was open). */
     close() {
         clearTimeout(this.#idleTimer);
+        const wasOpen = this.isOpen;
         this.#form.hidden = true;
         this.#input.blur();
+        if (wasOpen) {
+            this.#onClose();
+        }
     }
 
     #submit() {

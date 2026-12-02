@@ -340,6 +340,11 @@ class PetController {
         this.refreshMenu();
     }
 
+    /** Returns the keyboard to the previous app once the chat box has closed. */
+    releaseChatFocus() {
+        this.petWindow.releaseFocus(this.#app);
+    }
+
     /** Shows agent.json in the file manager. */
     revealMemory() {
         if (!fs.existsSync(this.agentStore.file)) {

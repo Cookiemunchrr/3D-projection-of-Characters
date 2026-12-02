@@ -239,6 +239,9 @@ class WebHost {
         this.#send({ type: 'settings', settings: { ...this.#settings }, bounds: { ...this.#bounds } });
     }
 
+    /** Does nothing: in a page the keyboard stays where the user puts it. */
+    chatClosed() {}
+
     /**
      * Remembers how she feels, for the top of the stand-in menu.
      *

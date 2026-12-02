@@ -84,7 +84,7 @@ move needs no change in `electron/`.
 | Direction | Channel | Payload |
 | --- | --- | --- |
 | renderer → main | `pet:init` (invoke) | returns settings, bounds, work area, first model / motion specs |
-| renderer → main | `pet:set-position`, `pet:set-interactive`, `pet:menu`, `pet:save-settings`, `pet:model-path` (dropped file), `pet:model-status` (label, width, move menu), `pet:feelings` (mood and energy in words, for the tray tooltip and menu), `pet:agent-save` (agent.json) | |
+| renderer → main | `pet:set-position`, `pet:set-interactive`, `pet:menu`, `pet:save-settings`, `pet:model-path` (dropped file), `pet:model-status` (label, width, move menu), `pet:feelings` (mood and energy in words, for the tray tooltip and menu), `pet:chat-closed` (give the keyboard back), `pet:agent-save` (agent.json) | |
 | renderer → main | `pet:agent-load` (invoke) | returns saved agent data or null |
 | main → renderer | `pet:tick` (every 50 ms) | cursor, work area, bounds |
 | main → renderer | `pet:command` | `{type: 'model' \| 'motion' \| 'idle-motions' \| 'settings' \| 'action' \| 'reset-position' \| 'pause' \| 'chat' (`toggle: true` from the global shortcut) \| 'agent-reset'}` |

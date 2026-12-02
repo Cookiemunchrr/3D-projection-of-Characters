@@ -90,6 +90,7 @@ export class PetApp {
             form: document.getElementById('chat'),
             input: document.getElementById('chat-input'),
             onSubmit: (text) => this.agent.handleMessage(text),
+            onClose: () => this.host.chatClosed(),
         });
         this.motions = new MotionDirector({
             brain: this.brain,
