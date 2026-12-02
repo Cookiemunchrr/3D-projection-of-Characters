@@ -1,0 +1,46 @@
+// The Body the agent drives (see agent/intents.js): a thin adapter from intents
+// to the brain and the speech bubble, so the agent never touches either
+// directly.
+import { CHARACTERS } from '../characters/index.js';
+import { MEANINGS, findMovesByMeaning, isStateMove, listMoveNames } from '../moves/index.js';
+
+/** States in which she does not take requests until they end. */
+const BUSY_STATES = new Set(['drag', 'fall', 'land', 'jump', 'dance', 'clip']);
+/** State moves a mind may not ask for by name. */
+const PRIVATE_MOVES = new Set(['clip', 'land']);
+const THINKING_BUBBLE_MS = 15000;
+
+/**
+ * Returns the body adapter for the agent.
+ *
+ * @param {{brain: Brain, speak: (situation: string) => string, getCharacter: () => CharacterDefinition}} parts
+ *         The brain, her voice, and who she is now.
+ * @return {Body} The body.
+ */
+export function createAgentBody({ brain, speak, getCharacter }) {
+    const ownMoves = new Set(CHARACTERS.flatMap((character) => character.moves));
+    // a character's own moves are only hers to do
+    const isAvailable = (name) => !ownMoves.has(name) || getCharacter().moves.includes(name);
+    const isRequestable = (name) => isStateMove(name) && !PRIVATE_MOVES.has(name) && isAvailable(name);
+    return {
+        meanings: MEANINGS,
+        canAct: () => brain.onGround && !BUSY_STATES.has(brain.state),
+        say: (text) => brain.say(text, { force: true }),
+        act(move) {
+            brain.act(move);
+            return brain.state === move ? brain.stateDuration : 0;
+        },
+        isMove: isRequestable,
+        listMoves: () => listMoveNames().filter(isRequestable),
+        findMoves: (meaning) => findMovesByMeaning(meaning).map((move) => move.name).filter(isRequestable),
+        showThinking(isThinking) {
+            if (!isThinking) {
+                return;
+            }
+            brain.say(speak('chatThinking'), { force: true, ms: THINKING_BUBBLE_MS });
+            if (brain.onGround && !BUSY_STATES.has(brain.state) && brain.state !== 'sleep') {
+                brain.act('think');
+            }
+        },
+    };
+}

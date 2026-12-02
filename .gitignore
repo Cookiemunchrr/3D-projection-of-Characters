@@ -11,3 +11,6 @@ models/*
 # Motions and their music are not redistributed either (see motions/README.md).
 motions/*
 !motions/README.md
+
+# Local Claude Code settings (shared project skills in .claude/skills are committed).
+.claude/settings.local.json

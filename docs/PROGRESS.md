@@ -1,0 +1,248 @@
+# Progress ledger
+
+The running record of what is done, what is known to be wrong, and what comes
+next. **Update it in the same change as the work** — add to *Log*, move items
+between sections, record decisions. Anyone (person or AI assistant) picking
+the project up should be able to start from this file and
+[ARCHITECTURE.md](ARCHITECTURE.md).
+
+Item format: `- [ ] short title — detail (where)`. Tick (`[x]`) and move to the
+log when done.
+
+## Status
+
+- **Version:** 0.1.0, not yet released or open-sourced.
+- **Works:** built-in pet, PMX / PMD / VRM / GLB models, procedural moves,
+  characters (Silver Wolf, Remielle), .vmd dances and idle clips with
+  soundtrack, MMD hair / cloth physics, tray menu, browser preview, and an
+  offline companion agent (chat, moods, local memory).
+- **Checks:** `npm run lint` clean; `npm run test:unit` (49 tests),
+  `npm test` (browser smoke) and
+  `npm run test:electron` pass on macOS (arm64, Node 26). With
+  `PET_FIXTURES` + `PET_MOTION` the dance checks pass on the four local MMD
+  models with a classic IK motion (IRIS OUT), and on SW999 with a baked
+  motion (Lunxian).
+
+## Known issues
+
+- [ ] Foot separation is a floor-plane clamp on the IK targets; knees and
+  thighs can still touch in deep crossed-leg poses on very slim models
+  (`avatars/mmd/mmd-legs.js`, `MIN_FOOT_GAP`).
+- [ ] **Baked motions are not protected mid-dance.** They key the leg bones
+  directly (no IK), so the foot clamp does not apply. Lunxian's scissor
+  cross-step at 0.9 s brings Remielle's ankles to 0.010 body heights for about one
+  frame (by design of the dance, but the shins may touch). Fix idea: after a
+  baked pose, if the ankles come closer than the minimum, solve the legs with
+  `MMDLegs.solveTo` to separated ankle points. The smoke test reports this
+  without failing (`info … baked motion: not enforced`).
+- [ ] The "no leg snap" smoke check measures the per-frame change of the
+  ankle gap, so a long frame stall on a loaded machine could fail it
+  spuriously; consider measuring speed per second instead.
+- [ ] The motion cross-fade is timed with `performance.now()`, not the frame
+  `dt`: after a long stall (window hidden, debugger) a fade can be skipped
+  (`avatars/mmd/mmd-avatar.js`).
+- [ ] Skirt / coat rigid bodies are not reset when a dance starts, so a very
+  fast first move can leave cloth on the wrong side of a leg for a moment
+  (`avatars/mmd/mmd-physics.js`).
+- [ ] three.js warns that `MMDLoader` / `MMDPhysics` are deprecated (removed
+  after r171, the version pinned in `package.json`).
+- [ ] Closing the chat box (Escape or the shortcut) leaves the pet window
+  with the keyboard focus; the app the user was typing in does not get it
+  back until they click it (`electron/pet-controller.cjs`, `toggleChat`).
+- [ ] Playwright's matching Chromium must be installed for `npm test`
+  (`npx playwright install chromium`), or `PET_CHROMIUM` set.
+
+## Next up
+
+**Direction:** an interactive companion agent — see
+[AGENT_DESIGN.md](AGENT_DESIGN.md) for the plan and phases.
+
+- [ ] **Agent Phase 0 — body:** mouth shapes for lip-sync, gaze targets.
+  (Meaning tags on every move: done.)
+- [ ] **Animation follow-ups:** apply the held-glance / stance approach to
+  the remaining sine-driven moves (rock, think, kick, laugh); a turn-in-place
+  step when she changes facing; feet planting (IK) for the walk on MMD
+  models; a viseme-based mouth once text-to-speech lands (Phase 4).
+- [ ] **Agent Phase 1 — follow-ups:** a "what she remembers" viewer inside
+  the app (today: open `agent.json`); more `react()` rules (a hard drop, being
+  woken, late nights) now that `bored` shows the pattern.
+- [ ] **Agent Phase 2 — LLM:** provider adapters in the main process, keys in
+  `safeStorage`, persona cards, intents as tool calls, budget caps.
+
+- [ ] **CI**: GitHub Actions running `npm run lint` and `npm test` (and
+  `npm run test:electron` under xvfb on Linux) on every pull request.
+- [ ] **Unit tests** with `node:test` for the pure modules: move registry,
+  `pose-kit`, `Library`, `sanitizeMoveMenu`, `SettingsStore`, `fitLine`.
+- [ ] **Type checking**: `tsc --checkJs --noEmit` over the JSDoc types, then
+  fix what it finds.
+- [ ] Open-source housekeeping: CODE_OF_CONDUCT, issue / PR templates, a
+  note on model and motion licences (never commit them).
+
+## Clean-up
+
+Older code that passes lint but not yet the review-only rules of the coding
+standard.
+
+- [ ] `avatars/chibi.js`, `avatars/gltf.js`, `avatars/rig.js`,
+  `scene/stage.js`, `scene/props.js`: short names (`e`, `b`, `c`, `_q`),
+  public fields that should be `#private`, magic numbers in geometry code.
+- [ ] `behavior/brain.js` exposes its state as public fields (tests poke
+  them); move to getters plus a small test API.
+- [ ] `scripts/` and `test/` were reformatted only.
+
+## Later (scaling up)
+
+- Motion retargeting: scale IK foot offsets by this model's hip width and leg
+  length instead of only clamping; knee / thigh collision; hand IK for props.
+- Migrate to the maintained `three-mmd-loader`, then upgrade three.js.
+- Character packs loaded from the user's folder (definition + lines as data,
+  moves as optional scripts) so characters can be shared without rebuilding.
+- Settings window instead of a long tray menu; per-character settings.
+- Localized speech lines (a `lines/<locale>.js` per character).
+- Several pets at once; pets that notice each other.
+- Code signing, auto-update, Windows / Linux test matrix.
+- Reduced-motion / low-power mode that also caps physics.
+
+## Decisions
+
+- **2026-12-02 — Her proactive remarks obey "Speech bubbles".** No separate
+  quiet switch yet: turning bubbles off already means "don't talk at me".
+  Phase 3's proactive remarks (perception) may need their own switch.
+- **2026-12-02 — The agent decides *when* she speaks up; the mind decides
+  *what*.** Timing (threshold, back-off, attention reset) lives in `Agent`, so
+  an LLM mind gets the same restraint for free and only writes the line.
+
+- **2026-11-30 — Blend MMD sources after IK.** Cross-fades mix finished poses
+  (keys + IK + append rotations); see ARCHITECTURE.md. Alternative considered:
+  blending IK target positions and solving once — rejected, it still snaps the
+  legs on the first frame because the procedural pose never uses IK.
+- **2026-11-30 — Fade legs in foot space.** Per-bone slerp between the idle
+  stance and an IK solution swung SW999's feet through each other for a few
+  frames mid-fade (intermittent: only when a frame landed in that window).
+  During fades the ankles now move on straight lines and leg IK follows.
+- **2026-11-30 — Clamp foot distance instead of rescaling IK offsets.** A
+  clamp fixes every model / motion pair without knowing the source model's
+  proportions. Rescaling is listed under *Later*.
+- **2026-11-30 — Procedural poses skip waist-cancel grants.** Moves treat the
+  hips bone as a pelvis that carries the legs; with `腰キャンセル` active the
+  legs ignored the hips' rotation.
+- **2026-11-30 — Moves are a registry.** One definition per move drives the
+  brain, the animator and the menu (the renderer sends the menu to the main
+  process), so adding a move touches one file.
+- **2026-11-30 — Coding standard** = SE-EDU Java standard read for JavaScript,
+  enforced by ESLint where possible (docs/CODING_STANDARD.md).
+- **2026-11-30 — The agent is a separate, three.js-free component.** It
+  reaches the world only through a `Body` adapter and a store, so minds can be
+  swapped (scripted → LLM) and everything is unit-testable in Node. Minds
+  return intents; they never touch the brain or bubble directly.
+- **2026-11-30 — Feelings are computed, not generated.** Mood, energy,
+  boredom and affinity change with events and time without any model call;
+  a model will read them, not invent them.
+- **2026-11-30 — Shared config** in `shared/pet-config.cjs` (CommonJS so
+  Electron can require it; esbuild bundles it for the renderer).
+
+## Log
+
+### 2026-12-02 (agent Phase 1 follow-ups)
+
+- **She speaks up when ignored.** The agent raises a new `bored` event when
+  boredom reaches 0.75, she is awake and free, and speech bubbles are on;
+  `ScriptedMind.react` answers with a `chatBored` line (by name when she
+  knows it) or asks about one of the user's favorites, and a sleepy pet only
+  stretches. First remark ≥ 10 min after start-up or the last attention;
+  the gap then doubles up to an hour (details in AGENT_DESIGN.md). New
+  lines for the neutral voice, Silver Wolf and Remielle.
+- **Chat shortcut:** `CommandOrControl+Alt+Shift+T` opens / closes the chat
+  box from anywhere (Electron `globalShortcut`, shown on the menu item; the
+  browser preview matches it on the page). Configurable as `chatShortcut`
+  in `settings.json`, `''` turns it off; a taken or invalid accelerator is
+  skipped with a warning.
+- **Mood in the tray:** the renderer reports mood and energy in words
+  (`pet:feelings`, when they change, checked every 2 s); the tray tooltip
+  reads "… · feeling cheerful and awake" and the menu shows it under the
+  model name.
+- Tests: 7 unit tests (timing, backoff, attention reset, quiet / asleep /
+  busy, favorites, sleepy); smoke checks for the shortcut, the bored remark
+  and the feelings report; Electron check for the chat toggle (and logs
+  whether the global shortcut registered).
+
+### 2026-11-30 (animation pass: "make it a real character")
+
+Watched the running app (screen captures of idle, wave, walk) — it looked
+like a mannequin: arms dead straight, symmetric stance, frozen head, one
+joint moving at a time, sine-wave motion. Changes:
+
+- **Follow-through springs** (`animation/follow-through.js`): spine, chest,
+  neck, head, arms and hands chase the pose through damped rotation springs
+  (stiffer at the core, looser at the hands), giving overlap and settle to
+  every move and transition. Legs untouched so feet stay planted.
+- **Idle with life:** contrapposto stance (pelvis tilt, free knee bent and
+  turned out, shoulders countering) with the weight held 5–13 s then shifted;
+  relaxed arms with soft elbows; quick glances held for seconds instead of a
+  sine drift; breathing that lifts chest and shoulders; idle arm stances that
+  change every 9–22 s, per character (`idleStances`: Silver Wolf favors a
+  hand on the hip, Remielle hands clasped).
+- **Walk rewritten:** pelvis swing and drop, counter-rotating shoulders,
+  bigger arm swing with elbow bend, knee folding on the swing leg, head steady.
+- **Wave rewritten:** whole body — bounce in, lean, head tilt, a friendly
+  mid-height wave with the hand trailing the forearm.
+- **Look around** uses held glances (turn, hold, turn) instead of a sweep.
+- **Talking mouth:** her mouth moves in syllable-like beats and her head
+  bobs while a line is on screen (`Bubble.isSpeaking`).
+- **Eyes follow you on MMD models** (`左目` / `右目` eye bones, eased,
+  limited) — verified with close-ups for left / right / up / down.
+- `--say="…"` and `--chat` command-line options to talk to the running pet.
+- Tests: 7 new unit tests (springs, held values); 42 unit tests total.
+
+
+### 2026-11-30 (agent core)
+
+- Agent Phase 1 built (see AGENT_DESIGN.md): `src/renderer/agent/` —
+  `EventBus`, `InnerState` (mood, energy, boredom, affinity; drift with time
+  and events), `MemoryStore` (capped episodes + facts), intents with
+  validation and an `IntentQueue` that waits for the body and drops stale
+  intents, the `Mind` contract and an offline `ScriptedMind` (names, notes,
+  favorites, recall, forget, feelings, move requests, small talk).
+- The brain reports events to the agent and her feelings weight her habits
+  (tired → naps, bored → looks around); very low energy droops her eyelids.
+- **Talk to her…** menu item opens a chat box at her feet; replies use her
+  voice (`chat…` lines, overridden per character); **Memory** menu shows
+  `agent.json` or forgets everything (with a confirmation).
+- Memory persists: `agent.json` in user data (Electron, `agent-store.cjs`),
+  `localStorage` in the browser preview.
+- Moves carry `meanings` tags; `findMovesByMeaning` lets minds ask for body
+  language.
+- Tests: `npm run test:unit` (35 Node tests: agent core, ScriptedMind, move
+  registry); smoke checks for chat, a requested move, mood and memory across
+  reloads; Electron check that `agent.json` is written. Package is now ESM
+  (`"type": "module"`), Node 22+.
+
+### 2026-11-30
+
+- Fixed legs passing through each other when a dance starts. Three causes:
+  (1) IRIS OUT keys "feet together" as ±0.73 units, which on SW999 (feet 0.74
+  units from centre) put both ankles on the same spot — leg-IK targets are now
+  kept apart; (2) the cross-fade blended raw keys before IK, so the legs
+  snapped on the first frame — it now blends finished poses; (3) per-bone
+  slerp mid-fade could swing the feet through each other — fades now move the
+  feet in foot space (`avatars/mmd/mmd-legs.js`). Verified on SW999: closest
+  ankle gap 0.007 → 0.038 body heights, first-frame step 0.056 → 0.012;
+  regression checks in `test/smoke.mjs` (fades for every motion, the whole
+  dance for IK motions). The mid-fade crossing was intermittent (about 1 run
+  in 3): it only showed when a frame landed in that window.
+- Procedural poses no longer cancelled by `腰キャンセル` on MMD models.
+- Refactor into components: `app/`, `behavior/`, `moves/` (registry),
+  `animation/`, `characters/<name>/`, `avatars/mmd/` (avatar, motion,
+  physics, grants, shading), `scene/`, `speech/`, `host/`; Electron main split
+  into controller, window, menu, library, protocol, settings, IPC.
+- Coding standard, ESLint config, `npm run lint` / `lint:fix` / `check`.
+- Docs: README developer section, ARCHITECTURE, CODING_STANDARD, this ledger,
+  CONTRIBUTING, AGENTS.md; project skills in `.claude/skills/`.
+- Playwright added as a dev dependency; `PET_CHROMIUM` override in the test
+  harness.
+
+### 2026-11-16
+
+- Motions (.vmd dances, idle clips, soundtrack), characters, new moves, MMD
+  physics at a fixed rate, MMD shading, model sizing (commit `a2e1613`).
+- First version: desktop pet with swappable models (commit `faeaf83`).

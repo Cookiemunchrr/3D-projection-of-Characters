@@ -41,44 +41,47 @@ scene.add(avatar.root);
 effect.render(scene, camera);
 window.done = true;
 `);
-await build({ entryPoints: [join(dir, 'entry.js')], bundle: true, format: 'esm', outfile: join(dir, 'bundle.js'), logLevel: 'error', nodePaths: [join(root, 'node_modules')] });
+await build({ entryPoints: [join(dir, 'entry.js')], bundle: true, format: 'esm',
+    outfile: join(dir, 'bundle.js'), logLevel: 'error', nodePaths: [join(root, 'node_modules')] });
 const { readFile } = await import('node:fs/promises');
 const bundle = await readFile(join(dir, 'bundle.js'), 'utf8');
 
-const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader',
+    '--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: { width: 512, height: 512 } });
 page.on('pageerror', (e) => console.error('[pageerror]', e.message));
-await page.setContent('<body style="margin:0;background:transparent"><canvas width="512" height="512" style="width:512px;height:512px;display:block"></canvas></body>');
+await page.setContent('<body style="margin:0;background:transparent">'
+        + '<canvas width="512" height="512" style="width:512px;height:512px;display:block"></canvas></body>');
 await page.addScriptTag({ type: 'module', content: bundle });
 await page.waitForFunction(() => window.done);
 
 // Downscale in-page so we get clean alpha at each size.
 const outputs = await page.evaluate(async () => {
-  const src = document.querySelector('canvas');
-  const make = (size, silhouette) => {
-    const c = document.createElement('canvas');
-    c.width = c.height = size;
-    const ctx = c.getContext('2d');
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(src, 0, 0, size, size);
-    if (silhouette) {
-      ctx.globalCompositeOperation = 'source-in';
-      ctx.fillStyle = '#000';
-      ctx.fillRect(0, 0, size, size);
-    }
-    return c.toDataURL('image/png').split(',')[1];
-  };
-  return {
-    'icon.png': make(256, false),
-    'tray.png': make(32, false),
-    'tray@2x.png': make(64, false),
-    'trayTemplate.png': make(18, true),
-    'trayTemplate@2x.png': make(36, true),
-  };
+    const src = document.querySelector('canvas');
+    const make = (size, silhouette) => {
+        const c = document.createElement('canvas');
+        c.width = c.height = size;
+        const ctx = c.getContext('2d');
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(src, 0, 0, size, size);
+        if (silhouette) {
+            ctx.globalCompositeOperation = 'source-in';
+            ctx.fillStyle = '#000';
+            ctx.fillRect(0, 0, size, size);
+        }
+        return c.toDataURL('image/png').split(',')[1];
+    };
+    return {
+        'icon.png': make(256, false),
+        'tray.png': make(32, false),
+        'tray@2x.png': make(64, false),
+        'trayTemplate.png': make(18, true),
+        'trayTemplate@2x.png': make(36, true),
+    };
 });
 await browser.close();
 await mkdir(join(root, 'assets'), { recursive: true });
 for (const [name, b64] of Object.entries(outputs)) {
-  await writeFile(join(root, 'assets', name), Buffer.from(b64, 'base64'));
-  console.log('wrote assets/' + name);
+    await writeFile(join(root, 'assets', name), Buffer.from(b64, 'base64'));
+    console.log('wrote assets/' + name);
 }

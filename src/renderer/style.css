@@ -168,3 +168,36 @@ body.web #pet {
   #bubble { transition: opacity 0.16s ease; transform: translateX(-50%); }
   #toast, #drop-hint { animation: none; }
 }
+
+/* ---- chat input --------------------------------------------------------------- */
+
+#chat {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  width: min(92%, 300px);
+  margin: 0;
+  animation: notice-in 0.22s ease-out;
+}
+#chat[hidden] {
+  display: none;
+}
+#chat-input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 7px 12px 8px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 64%, transparent);
+  background: rgba(var(--paper), 0.95);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent), 0 6px 18px rgba(0, 0, 0, 0.32);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+#chat-input::placeholder {
+  color: color-mix(in srgb, var(--ink) 55%, transparent);
+}

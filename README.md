@@ -15,7 +15,7 @@ driven by the same animations.
 
 ## Run it
 
-Needs [Node.js](https://nodejs.org) 20+.
+Needs [Node.js](https://nodejs.org) 22+.
 
 ```bash
 npm install
@@ -42,6 +42,7 @@ which otherwise shows up as "Electron failed to install correctly".
 | Right-click (or the tray icon) | Menu |
 | Drop a `.pmx` / `.vrm` / `.glb` on her | Swaps the model |
 | Drop a `.vmd` on her | Dances to that motion |
+| **Talk to her…** in the menu, or **Ctrl+Alt+Shift+T** (**⌘⌥⇧T** on macOS) from anywhere | A chat box opens at her feet — she answers, remembers and reacts; the same keys close it |
 
 Menu: model picker, size, model zoom, actions, dance motions, wander on/off, speech bubbles,
 always-on-top, full click-through, toon outline, hair/cloth physics, a
@@ -81,7 +82,8 @@ npx electron . --do=dance
 `stretch`, `think`, `rock`, `peek`, `kick`, `spin`, `nod`, `shrug`, `laugh`,
 `cheer`, `clap`, `bow`, and character moves such as `game`, `gum`, `hack`,
 `pray`, `curtsy`); `--model=<file>` and `--motion=<file>`
-switch the model or dance to a `.vmd`.
+switch the model or dance to a `.vmd`; `--say="hello"` talks to her and
+`--chat` opens the chat box.
 
 ## Moves
 
@@ -99,6 +101,28 @@ All of that is the **neutral** layer: every character has it, along with every
 dance and idle clip from the motion library. It is under **Do** in the menu,
 grouped as Reactions and Idle, and reachable with `--do=<name>`.
 
+## Talking to her
+
+**Talk to her…** opens a text box at her feet. She answers in her own voice,
+gestures as she talks, does what you ask ("can you spin?"), and remembers what
+you tell her ("my name is …", "remember that …", "my favorite game is …") —
+across restarts. She also has moods: petting cheers her up, a hard drop
+annoys her, late nights tire her out, and how she feels shapes what she does
+on her own. Leave her alone for a while and she speaks up (less often the
+longer you ignore her — and not at all with speech bubbles off); the tray
+tooltip and the top of the menu say how she feels.
+
+The chat shortcut is the `chatShortcut` entry in `settings.json` (an
+[Electron accelerator](https://www.electronjs.org/docs/latest/api/accelerator);
+`""` turns it off). If another app already holds it, the menu shows no
+shortcut and the pet logs a warning.
+
+Today her mind is rule-based and fully offline; language models (Claude,
+ChatGPT, DeepSeek, local models) come next, behind the same body, memory and
+personality — see [docs/AGENT_DESIGN.md](docs/AGENT_DESIGN.md). Everything she
+remembers stays on your computer in `agent.json` (**Memory → Show memory
+file**) and **Memory → Forget everything…** wipes it.
+
 ## Characters
 
 On top of the neutral layer a character can have moves, a voice and bubble
@@ -111,10 +135,9 @@ colours of its own. The model's file name decides who she is:
 | anyone else | — | none: neutral layer only | neutral, friendly |
 
 Her own moves appear under her name at the bottom of **Do**, and she only does
-them of her own accord if they are hers. To add a character, add an entry to
-`src/renderer/characters.js` (a name pattern, habits with weights, menu moves,
-theme colours), a line table in `src/renderer/lines.js` (anything missing
-falls back to the neutral lines), and clips in `animator.js` for any new moves.
+them of her own accord if they are hers. Each character is one folder in
+`src/renderer/characters/` (definition, moves, lines) — see
+[src/renderer/characters/README.md](src/renderer/characters/README.md) to add one.
 
 ## Motions (dance)
 
@@ -161,16 +184,21 @@ npm run web
 ```
 
 Opens a browser preview at `http://localhost:5177/` with live rebuild — same
-renderer, on a fake desktop. Add `?model=<url>` to preview a served model.
+renderer, on a simulated desktop. Add `?model=<url>` to preview a served model.
 
 ```bash
-npm test
+npm run check
 ```
 
-End-to-end checks in headless Chromium (needs Playwright available): clicking,
-dragging, falling, walking, every behaviour, model-load fallback. Set
-`PET_FIXTURES=/path/to/models` to also load every model in that folder.
-`npm run test:electron` drives the real Electron window the same way.
+Lints (the project's coding standard, see below), runs the unit tests
+(`npm run test:unit`, Node's test runner) and the end-to-end checks
+in headless Chromium: clicking, dragging, falling, walking, every move,
+model-load fallback. Set `PET_FIXTURES=/path/with/models` to also load every
+model in that folder, and `PET_MOTION=<path inside it>.vmd` to dance each MMD
+model to that motion — that also checks the legs never pass through each other
+and do not snap when a dance starts. `npm run test:electron` drives the real
+Electron window. If Playwright's own Chromium is not installed
+(`npx playwright install chromium`), point `PET_CHROMIUM` at any Chromium binary.
 
 ```bash
 npm run pack
@@ -178,23 +206,43 @@ npm run pack
 
 Builds a standalone app for your OS into `release/`.
 
+### Where things are
+
 ```
-electron/main.cjs      window, tray/menu, settings, pet:// protocol, model + motion discovery
-electron/preload.cjs   IPC bridge
+shared/pet-config.cjs     window sizes, settings, file types — shared by both processes
+electron/                 main process
+  main.cjs                lifecycle and wiring
+  pet-controller.cjs      carries out menu / renderer / command-line requests
+  pet-window.cjs          the transparent always-on-top window
+  menu.cjs                tray + right-click menu
+  library.cjs             model / motion discovery, specs for the renderer
+  protocol.cjs            pet:// (bundled renderer + allowed model folders)
+  settings-store.cjs  agent-store.cjs (agent.json)  ipc.cjs  preload.cjs
 src/renderer/
-  main.js              frame loop, pointer + click-through, model loading
-  brain.js             behaviour state machine, walking / dragging / falling
-  animator.js          procedural clips on the normalized humanoid
-  stage.js             three.js scene, outline, hologram pass, alpha probe
-  characters.js        who she is: neutral moves, and each character's own
-  props.js  bubble.js  lines.js  host.js
-  avatars/             base (contract), rig (retargeting), chibi, gltf (VRM/GLB), mmd,
-                       mmd-motion (.vmd playback)
+  main.js                 entry point (+ window.__pet automation hook)
+  app/                    PetApp (composition root, frame loop), MotionDirector
+                          (.vmd dances / idle clips / soundtrack), PointerInput, ChatInput,
+                          the agent's Body adapter, Toast
+  agent/                  her mind: event bus, inner state (mood…), memory, intents,
+                          minds/ (ScriptedMind now, language models next)
+  behavior/brain.js       state machine: what she does, walking / dragging / falling
+  moves/                  the move registry and every shared move (one definition each)
+  animation/animator.js   plays moves, cross-fades, breathing / blinking / head look
+  characters/             who she is: neutral behaviour + one folder per character
+  avatars/                Avatar contract (base), retargeting (rig), built-in chibi,
+                          VRM / glTF, mmd/ (avatar, .vmd motion, legs, physics, grants, shading)
+  scene/                  three.js stage (outline, hologram, alpha probe) and props
+  speech/                 speech bubble and the neutral lines
+  host/                   Electron bridge, or a simulated desktop in the browser
 ```
 
-Adding a behaviour = one clip function in `animator.js` + one entry in
-`GROUND_STATES` in `brain.js` (and a menu line in `electron/main.cjs`); give it
-a weight in `#next()` if she should do it on her own.
+Adding a move is one `defineMove({...})` call — see
+[src/renderer/moves/README.md](src/renderer/moves/README.md). Architecture,
+the coding standard and the project's plans are in [docs/](docs/):
+[ARCHITECTURE.md](docs/ARCHITECTURE.md), [CODING_STANDARD.md](docs/CODING_STANDARD.md),
+[PROGRESS.md](docs/PROGRESS.md) (the progress ledger),
+[AGENT_DESIGN.md](docs/AGENT_DESIGN.md) (where the companion agent is going). Contributors start at
+[CONTRIBUTING.md](CONTRIBUTING.md); AI assistants at [AGENTS.md](AGENTS.md).
 
 ## Platform notes
 

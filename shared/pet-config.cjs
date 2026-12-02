@@ -1,0 +1,84 @@
+// Configuration shared by the Electron main process and the renderer, so the
+// two sides can never disagree about window sizes, settings or file types.
+// CommonJS so Electron can require() it; esbuild bundles it into the renderer.
+
+/** Window height in pixels for each size setting (one body height is a fixed share of it). */
+const SIZES = Object.freeze({ small: 190, medium: 270, large: 370, huge: 500 });
+
+/** Window height in body heights: the visible slice of the scene (see scene/stage.js). */
+const VIEW_HEIGHT = 1.5;
+
+/** [menu label, frames per second] — 0 draws every display frame. */
+const FRAME_RATES = Object.freeze([
+    ['30 fps (low power)', 30],
+    ['60 fps', 60],
+    ['Display refresh rate (smoothest)', 0],
+]);
+
+/** Default global shortcut for the chat box (an Electron accelerator; the browser preview matches it too). */
+const CHAT_SHORTCUT = 'CommandOrControl+Alt+Shift+T';
+
+/** Every user setting and its default. */
+const DEFAULT_SETTINGS = Object.freeze({
+    size: 'medium',
+    wander: true,
+    chatter: true,
+    alwaysOnTop: true,
+    ghost: false,
+    outline: true,
+    physics: true,
+    hologram: false,
+    fps: 60,
+    zoom: 1,
+    modelPath: null,
+    motionPath: null, // .vmd played by "Dance"
+    motionSound: true,
+    autoDance: false,
+    modelHalfWidth: 0, // half the model's width at rest, in body heights
+    position: null,
+    chatShortcut: CHAT_SHORTCUT, // global key that opens / closes the chat box; '' turns it off
+});
+
+/** Settings that stay in the main process (paths, window position). */
+const PRIVATE_SETTING_KEYS = Object.freeze(['modelPath', 'modelHalfWidth', 'motionPath', 'position', 'chatShortcut']);
+
+const MODEL_EXTENSIONS = Object.freeze(['pmx', 'pmd', 'vrm', 'glb', 'gltf']);
+const MOTION_EXTENSIONS = Object.freeze(['vmd']);
+const AUDIO_EXTENSIONS = Object.freeze(['wav', 'mp3', 'ogg', 'm4a', 'flac']);
+
+/** Move ids travel through the menu and the command line; they must match this. */
+const MOVE_NAME_PATTERN = /^[a-z]{1,20}$/;
+
+const MIN_WIDTH_FACTOR = 1.3;
+const MAX_WIDTH_FACTOR = 3.4;
+
+/**
+ * Returns the window size for a size setting, wide enough for the model at
+ * rest (wings, big hair, props) and never narrower than the classic 1.3 body
+ * heights.
+ *
+ * @param {string} sizeName A key of SIZES; unknown names use 'medium'.
+ * @param {number} halfWidth Half the model's width, in body heights.
+ * @param {number} zoom User zoom.
+ * @return {{width: number, height: number}} Window size in pixels.
+ */
+function computeWindowSize(sizeName, halfWidth = 0, zoom = 1) {
+    const heightPx = SIZES[sizeName] || SIZES.medium;
+    const widthFactor = Math.min(MAX_WIDTH_FACTOR,
+            Math.max(MIN_WIDTH_FACTOR, 2 * (Number(halfWidth) || 0) * (zoom || 1) * 1.06 + 0.12));
+    return { width: Math.round(heightPx * widthFactor), height: Math.round(heightPx * VIEW_HEIGHT) };
+}
+
+module.exports = {
+    SIZES,
+    VIEW_HEIGHT,
+    FRAME_RATES,
+    CHAT_SHORTCUT,
+    DEFAULT_SETTINGS,
+    PRIVATE_SETTING_KEYS,
+    MODEL_EXTENSIONS,
+    MOTION_EXTENSIONS,
+    AUDIO_EXTENSIONS,
+    MOVE_NAME_PATTERN,
+    computeWindowSize,
+};

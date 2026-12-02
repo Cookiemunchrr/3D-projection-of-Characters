@@ -17,61 +17,67 @@ const require = createRequire(import.meta.url);
 
 let electronDir;
 try {
-  electronDir = path.dirname(require.resolve('electron/package.json'));
+    electronDir = path.dirname(require.resolve('electron/package.json'));
 } catch {
-  // not installed (e.g. `npm install --omit=dev`): nothing to repair
-  process.exit(0);
+    // not installed (e.g. `npm install --omit=dev`): nothing to repair
+    process.exit(0);
 }
 
 const { version } = require('electron/package.json');
 const platform = process.env.npm_config_platform || process.platform;
 const arch = process.env.npm_config_arch || process.arch;
 const binary = {
-  darwin: 'Electron.app/Contents/MacOS/Electron',
-  mas: 'Electron.app/Contents/MacOS/Electron',
-  win32: 'electron.exe',
+    darwin: 'Electron.app/Contents/MacOS/Electron',
+    mas: 'Electron.app/Contents/MacOS/Electron',
+    win32: 'electron.exe',
 }[platform] || 'electron';
 const dist = path.join(electronDir, 'dist');
 const pathFile = path.join(electronDir, 'path.txt');
 
 function installed() {
-  try {
-    return fs.readFileSync(pathFile, 'utf8') === binary
+    try {
+        return fs.readFileSync(pathFile, 'utf8') === binary
       && fs.readFileSync(path.join(dist, 'version'), 'utf8').trim().replace(/^v/, '') === version
       && fs.existsSync(path.join(dist, binary));
-  } catch {
-    return false;
-  }
+    } catch {
+        return false;
+    }
 }
 
-if (installed() || process.env.ELECTRON_SKIP_BINARY_DOWNLOAD) process.exit(0);
+if (installed() || process.env.ELECTRON_SKIP_BINARY_DOWNLOAD) {
+    process.exit(0);
+}
 
 console.log(`[pet] Electron ${version} is not unpacked — repairing the install…`);
 try {
-  const { downloadArtifact } = createRequire(path.join(electronDir, 'package.json'))('@electron/get');
-  const zip = await downloadArtifact({
-    version,
-    artifactName: 'electron',
-    platform,
-    arch,
-    checksums: require('electron/checksums.json'),
-  });
+    const { downloadArtifact } = createRequire(path.join(electronDir, 'package.json'))('@electron/get');
+    const zip = await downloadArtifact({
+        version,
+        artifactName: 'electron',
+        platform,
+        arch,
+        checksums: require('electron/checksums.json'),
+    });
 
-  fs.rmSync(dist, { recursive: true, force: true });
-  fs.mkdirSync(dist, { recursive: true });
-  const run = (command, args) => spawnSync(command, args, { stdio: 'inherit' }).status === 0;
-  const unpacked = process.platform === 'darwin'
-    ? run('ditto', ['-x', '-k', zip, dist]) // keeps the app bundle's symlinks
-    : process.platform === 'win32'
-      ? run('tar', ['-xf', zip, '-C', dist]) // bsdtar ships with Windows 10+
-      : run('unzip', ['-q', '-o', zip, '-d', dist]);
-  if (!unpacked || !fs.existsSync(path.join(dist, binary))) throw new Error(`could not unpack ${zip}`);
+    fs.rmSync(dist, { recursive: true, force: true });
+    fs.mkdirSync(dist, { recursive: true });
+    const run = (command, args) => spawnSync(command, args, { stdio: 'inherit' }).status === 0;
+    const unpacked = process.platform === 'darwin'
+        ? run('ditto', ['-x', '-k', zip, dist]) // keeps the app bundle's symlinks
+        : process.platform === 'win32'
+            ? run('tar', ['-xf', zip, '-C', dist]) // bsdtar ships with Windows 10+
+            : run('unzip', ['-q', '-o', zip, '-d', dist]);
+    if (!unpacked || !fs.existsSync(path.join(dist, binary))) {
+        throw new Error(`could not unpack ${zip}`);
+    }
 
-  fs.writeFileSync(pathFile, binary);
-  if (!installed()) throw new Error('the unpacked archive is not the expected Electron build');
-  console.log('[pet] Electron is ready.');
+    fs.writeFileSync(pathFile, binary);
+    if (!installed()) {
+        throw new Error('the unpacked archive is not the expected Electron build');
+    }
+    console.log('[pet] Electron is ready.');
 } catch (err) {
-  console.error(`[pet] Could not repair Electron: ${err.message}`);
-  console.error('      Delete node_modules/electron and run `npm install` again, or use Node 20 / 22.');
-  process.exit(1);
+    console.error(`[pet] Could not repair Electron: ${err.message}`);
+    console.error('      Delete node_modules/electron and run `npm install` again, or use Node 20 / 22.');
+    process.exit(1);
 }
