@@ -33,6 +33,7 @@ export function createAgentBody({ brain, speak, getCharacter }) {
         isMove: isRequestable,
         listMoves: () => listMoveNames().filter(isRequestable),
         findMoves: (meaning) => findMovesByMeaning(meaning).map((move) => move.name).filter(isRequestable),
+        hush: () => brain.bubble.hide(),
         showThinking(isThinking) {
             if (!isThinking) {
                 return;

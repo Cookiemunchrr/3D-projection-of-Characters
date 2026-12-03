@@ -1,11 +1,10 @@
 // What she remembers: a capped log of recent episodes (what happened, what was
 // said) and facts about the user. Plain data, saved locally through the host;
 // the user can open and clear it.
+import petConfig from '../../../shared/pet-config.cjs';
 
-const MAX_EPISODES = 200;
-const MAX_FACTS = 100;
-const MAX_TEXT_LENGTH = 500;
-const MAX_KEY_LENGTH = 40;
+const LIMITS = petConfig.MEMORY_LIMITS;
+const { episodes: MAX_EPISODES, facts: MAX_FACTS, textLength: MAX_TEXT_LENGTH, keyLength: MAX_KEY_LENGTH } = LIMITS;
 
 /**
  * Returns `text` trimmed and cut to the maximum stored length.
@@ -41,6 +40,7 @@ export class MemoryStore {
      * @param {{episodes?: object[], facts?: Record<string, {value: string, at: number}>}} saved Saved data.
      */
     constructor(saved = {}) {
+        saved = saved && typeof saved === 'object' ? saved : {}; // a broken save starts empty
         if (Array.isArray(saved.episodes)) {
             this.#episodes = saved.episodes
                     .filter((episode) => episode && typeof episode.kind === 'string')
@@ -51,7 +51,7 @@ export class MemoryStore {
                         at: Number(episode.at) || 0,
                     }));
         }
-        if (saved.facts && typeof saved.facts === 'object') {
+        if (saved.facts && typeof saved.facts === 'object' && !Array.isArray(saved.facts)) {
             for (const [key, fact] of Object.entries(saved.facts).slice(0, MAX_FACTS)) {
                 if (fact && normalizeFactKey(key)) {
                     this.#facts.set(normalizeFactKey(key), { value: cleanText(fact.value), at: Number(fact.at) || 0 });

@@ -1,9 +1,16 @@
 // The model and motion library: where files are looked for, how they are
 // listed in the menu, and the specs the renderer loads them from. Every folder
-// a spec points into is remembered so the pet:// protocol serves only those.
+// a spec points into is remembered so the pet:// protocol serves only those,
+// and from them only model assets (models, textures, motions, audio).
 const fs = require('node:fs');
 const path = require('node:path');
-const { AUDIO_EXTENSIONS, MODEL_EXTENSIONS, MOTION_EXTENSIONS } = require('../shared/pet-config.cjs');
+const {
+    AUDIO_EXTENSIONS, MODEL_DATA_EXTENSIONS, MODEL_EXTENSIONS, MOTION_EXTENSIONS, TEXTURE_EXTENSIONS,
+} = require('../shared/pet-config.cjs');
+
+/** File types pet:// may serve: a model folder can sit next to unrelated personal files. */
+const SERVABLE_EXTENSIONS = new Set([...MODEL_EXTENSIONS, ...MODEL_DATA_EXTENSIONS, ...TEXTURE_EXTENSIONS,
+    ...MOTION_EXTENSIONS, ...AUDIO_EXTENSIONS]);
 
 const MAX_SCAN_DEPTH = 3;
 
@@ -61,6 +68,21 @@ function isIdleMotion(file) {
 function isInsideDir(file, dir) {
     const relative = path.relative(dir, file);
     return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
+}
+
+/**
+ * Returns the canonical form of `file` (symlinks followed, the real case of
+ * every name), or null when it does not exist.
+ *
+ * @param {string} file Absolute path.
+ * @return {string | null} Canonical path.
+ */
+function canonicalPath(file) {
+    try {
+        return fs.realpathSync.native(file);
+    } catch {
+        return null;
+    }
 }
 
 /**
@@ -257,14 +279,28 @@ class Library {
     }
 
     /**
-     * Returns whether the pet:// protocol may serve `file`.
+     * Returns the file pet:// may serve for `file`: its canonical path when
+     * that is a model asset inside an allowed folder (both compared after
+     * following symlinks), else null. A symlink out of an allowed folder, or
+     * a renamed non-asset, is refused.
      *
-     * @param {string} file Absolute path.
-     * @return {boolean} True inside an allowed folder.
+     * @param {string} file Absolute path of an existing file.
+     * @return {string | null} The canonical path to serve.
      */
-    isAllowed(file) {
-        return [...this.allowedRoots].some((dir) => isInsideDir(file, dir));
+    resolveServable(file) {
+        const real = canonicalPath(file);
+        if (!real || !SERVABLE_EXTENSIONS.has(extensionOf(file)) || !SERVABLE_EXTENSIONS.has(extensionOf(real))) {
+            return null;
+        }
+        let isFile = false;
+        try {
+            isFile = fs.statSync(real).isFile();
+        } catch {
+            return null;
+        }
+        const roots = [...this.allowedRoots].map(canonicalPath).filter(Boolean);
+        return isFile && roots.some((root) => isInsideDir(real, root)) ? real : null;
     }
 }
 
-module.exports = { Library, isIdleMotion, isInsideDir, isModelFile, isMotionFile };
+module.exports = { Library, canonicalPath, isIdleMotion, isInsideDir, isModelFile, isMotionFile };

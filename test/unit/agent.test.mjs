@@ -30,6 +30,7 @@ function createFakeBody() {
         findMoves: (meaning) => MEANING_MOVES[meaning] || [],
         listMoves: () => MOVES,
         showThinking: () => {},
+        hush: () => calls.push(['hush']),
     };
 }
 

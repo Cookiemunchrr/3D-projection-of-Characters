@@ -7,11 +7,12 @@ import { InnerState } from './inner-state.js';
 import { IntentQueue, validateIntent } from './intents.js';
 import { MemoryStore } from './memory.js';
 import { ScriptedMind } from './minds/scripted-mind.js';
+import petConfig from '../../../shared/pet-config.cjs';
 
 const SAVE_DELAY_MS = 2000;
 const THINKING_DELAY_MS = 350; // show "thinking" only when a mind is slower than this
 const MAX_MESSAGE_LENGTH = 500;
-const SAVE_VERSION = 1;
+const SAVE_VERSION = petConfig.AGENT_SAVE_VERSION;
 /** Events worth keeping in the episode log (clicks and pets are too frequent). */
 const MEMORABLE_EVENTS = new Set([AGENT_EVENTS.DANCED, AGENT_EVENTS.WOKEN, AGENT_EVENTS.FELL_ASLEEP]);
 /** Events that mean the user is paying attention to her. */
@@ -65,6 +66,9 @@ export class Agent {
     #queue;
     #saveTimer = null;
     #isThinking = false;
+    // Bumped whenever she forgets everything: a mind reply begun before that
+    // belongs to the forgotten conversation and is dropped.
+    #generation = 0;
     #boredRemarkGapMs = BORED_REMARK_GAP_MS;
     #nextBoredRemarkAt;
 
@@ -85,9 +89,17 @@ export class Agent {
         } catch (error) {
             console.warn('[pet] could not load agent memory:', error);
         }
-        if (saved && saved.version === SAVE_VERSION) {
+        if (!saved || typeof saved !== 'object' || saved.version !== SAVE_VERSION) {
+            return;
+        }
+        try {
             this.state = new InnerState(saved.state);
             this.memory = new MemoryStore(saved.memory);
+        } catch (error) {
+            // never let a damaged save stop her from starting
+            console.warn('[pet] agent memory is damaged; starting fresh:', error);
+            this.state = new InnerState();
+            this.memory = new MemoryStore();
         }
     }
 
@@ -103,6 +115,7 @@ export class Agent {
             return [];
         }
         this.bus.emit(AGENT_EVENTS.USER_MESSAGE, { text: message });
+        const generation = this.#generation;
         const thinkingTimer = setTimeout(() => this.#setThinking(true), THINKING_DELAY_MS);
         let intents = [];
         try {
@@ -114,7 +127,7 @@ export class Agent {
             clearTimeout(thinkingTimer);
             this.#setThinking(false);
         }
-        return this.#accept(intents);
+        return this.#accept(intents, generation);
     }
 
     /**
@@ -163,12 +176,13 @@ export class Agent {
         return this.state.weighMeanings(meanings);
     }
 
-    /** Forgets everything and resets her feelings (the "Forget everything" menu item). */
+    /**
+     * Forgets everything and resets her feelings (the "Forget everything" menu
+     * item; asking her in chat does the same), and saves at once.
+     */
     reset() {
-        this.memory.clear();
-        this.state = new InnerState();
-        this.#queue.clear();
-        this.#saveSoon();
+        this.#forgetEverything();
+        this.flush();
     }
 
     /** Saves now (on quit or before a reload). */
@@ -208,6 +222,17 @@ export class Agent {
         this.#body.showThinking(isThinking);
     }
 
+    // Everything forgetting means, whoever asked: memory, feelings, anything
+    // still waiting to be said or done, the line on screen, and replies a mind
+    // is still working on (they belong to the forgotten conversation).
+    #forgetEverything() {
+        this.#generation += 1;
+        this.memory.clear();
+        this.state = new InnerState();
+        this.#queue.clear();
+        this.#body.hush();
+    }
+
     #handleEvent(event) {
         this.state.applyEvent(event);
         if (ATTENTION_EVENTS.has(event.type)) {
@@ -225,24 +250,30 @@ export class Agent {
         this.#saveSoon();
     }
 
-    // Checks a mind's intents, applies memory ones and queues the rest.
-    #accept(intents) {
+    // Checks a mind's intents, applies memory ones and queues the rest. Intents
+    // from before a "forget everything" (an older generation) are dropped.
+    #accept(intents, generation = this.#generation) {
+        if (generation !== this.#generation) {
+            return [];
+        }
         const accepted = (Array.isArray(intents) ? intents : [])
                 .map((intent) => validateIntent(intent, this.#body))
                 .filter(Boolean);
+        let hasForgottenAll = false;
         for (const intent of accepted) {
             if (intent.type === 'remember') {
                 this.memory.setFact(intent.key, intent.value, this.#now());
+            } else if (intent.type === 'forget' && intent.key === '*') {
+                this.#forgetEverything(); // the rest of this reply ("all gone") is still said
+                hasForgottenAll = true;
             } else if (intent.type === 'forget') {
-                if (intent.key === '*') {
-                    this.memory.clear();
-                } else {
-                    this.memory.forgetFact(intent.key);
-                }
+                this.memory.forgetFact(intent.key);
             }
         }
         this.#queue.push(accepted);
-        if (accepted.length) {
+        if (hasForgottenAll) {
+            this.flush();
+        } else if (accepted.length) {
             this.#saveSoon();
         }
         return accepted;

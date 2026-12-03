@@ -12,7 +12,8 @@
     "start": "node scripts/ensure-electron.mjs && node scripts/build.mjs && electron .",
     "web": "node scripts/build.mjs --serve",
     "test": "node scripts/build.mjs && node test/smoke.mjs",
-    "pack": "node scripts/build.mjs && electron-packager . SilverWolfPet --out release --overwrite --icon assets/icon --ignore=\"^/(test|release|scripts|src|docs|\\.github)($|/)\" --ignore=\"^/models/(?!README)\"",
+    "pack": "node scripts/build.mjs && node scripts/pack.mjs",
+    "test:pack": "node scripts/build.mjs && node test/pack-check.mjs",
     "test:electron": "node scripts/ensure-electron.mjs && node scripts/build.mjs && node test/electron-smoke.mjs",
     "lint": "eslint .",
     "lint:fix": "eslint --fix .",
@@ -20,10 +21,11 @@
     "test:unit": "node --test \"test/unit/*.test.mjs\""
   },
   "devDependencies": {
+    "@electron/asar": "^4.3.2",
     "@electron/packager": "^20.3.0",
     "@pixiv/three-vrm": "^3.4.4",
     "@stylistic/eslint-plugin": "^6.0.1",
-    "electron": "^33.4.11",
+    "electron": "45.3.4",
     "esbuild": "^0.25.0",
     "eslint": "^9.39.5",
     "eslint-plugin-jsdoc": "^65.6.1",

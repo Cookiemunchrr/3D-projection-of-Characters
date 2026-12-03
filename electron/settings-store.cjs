@@ -1,9 +1,51 @@
-// User settings, persisted as JSON in the app's user-data folder.
-const fs = require('node:fs');
-const path = require('node:path');
+// User settings, persisted as JSON in the app's user-data folder. Only known
+// settings of the right type survive loading; anything else in the file (a
+// hand-added key, a value of the wrong type) is dropped or reset to its
+// default, and only the public ones ever reach the renderer.
 const { DEFAULT_SETTINGS, FRAME_RATES, PRIVATE_SETTING_KEYS, SIZES } = require('../shared/pet-config.cjs');
+const { readJsonFile, writeJsonFile } = require('./json-file.cjs');
 
 const SAVE_DELAY_MS = 1000;
+const MAX_BYTES = 64 * 1024;
+const MAX_PATH_LENGTH = 4096;
+const MAX_SHORTCUT_LENGTH = 100;
+const MIN_ZOOM = 0.3;
+const MAX_ZOOM = 3;
+const MAX_HALF_WIDTH = 2;
+const MAX_COORDINATE = 100000;
+/** Settings the renderer may see: every known setting except the private ones (paths, window position). */
+const PUBLIC_SETTING_KEYS = Object.freeze(Object.keys(DEFAULT_SETTINGS)
+        .filter((key) => !PRIVATE_SETTING_KEYS.includes(key)));
+
+const isFiniteIn = (value, min, max) => typeof value === 'number' && Number.isFinite(value) && value >= min
+        && value <= max;
+const isPathOrNull = (value) => value === null || (typeof value === 'string' && value.length <= MAX_PATH_LENGTH);
+
+/** Whether a value is valid for each setting; a setting without a rule is a boolean. */
+const VALIDATORS = Object.freeze({
+    size: (value) => typeof value === 'string' && Object.hasOwn(SIZES, value),
+    fps: (value) => FRAME_RATES.some(([, fps]) => fps === value),
+    zoom: (value) => isFiniteIn(value, MIN_ZOOM, MAX_ZOOM),
+    modelPath: isPathOrNull,
+    motionPath: isPathOrNull,
+    modelHalfWidth: (value) => isFiniteIn(value, 0, MAX_HALF_WIDTH),
+    position: (value) => value === null || (Boolean(value) && typeof value === 'object'
+            && isFiniteIn(value.x, -MAX_COORDINATE, MAX_COORDINATE)
+            && isFiniteIn(value.y, -MAX_COORDINATE, MAX_COORDINATE)),
+    chatShortcut: (value) => typeof value === 'string' && value.length <= MAX_SHORTCUT_LENGTH,
+});
+
+/**
+ * Returns whether `value` is acceptable for the setting `key`.
+ *
+ * @param {string} key A key of DEFAULT_SETTINGS.
+ * @param {unknown} value Candidate value.
+ * @return {boolean} True when valid.
+ */
+function isValidSetting(key, value) {
+    const validate = VALIDATORS[key] || ((candidate) => typeof candidate === 'boolean');
+    return validate(value);
+}
 
 /**
  * Loads, validates and (debounced) saves the settings.
@@ -24,24 +66,17 @@ class SettingsStore {
     #saveTimer = null;
 
     #load() {
-        let values;
-        try {
-            values = { ...DEFAULT_SETTINGS, ...JSON.parse(fs.readFileSync(this.#file, 'utf8')) };
-        } catch {
-            values = { ...DEFAULT_SETTINGS };
+        const saved = readJsonFile(this.#file, MAX_BYTES);
+        const stored = saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
+        if (stored.lowPower === true) {
+            stored.fps = 30; // setting from before the frame-rate menu
         }
-        if (!SIZES[values.size]) {
-            values.size = DEFAULT_SETTINGS.size;
+        const values = {};
+        for (const [key, fallback] of Object.entries(DEFAULT_SETTINGS)) {
+            values[key] = isValidSetting(key, stored[key]) ? stored[key] : fallback;
         }
-        if (values.lowPower) {
-            values.fps = 30; // setting from before the frame-rate menu
-        }
-        delete values.lowPower;
-        if (!FRAME_RATES.some(([, fps]) => fps === values.fps)) {
-            values.fps = DEFAULT_SETTINGS.fps;
-        }
-        if (typeof values.chatShortcut !== 'string') {
-            values.chatShortcut = DEFAULT_SETTINGS.chatShortcut;
+        if (values.position) {
+            values.position = { x: Math.round(values.position.x), y: Math.round(values.position.y) };
         }
         return values;
     }
@@ -59,26 +94,18 @@ class SettingsStore {
     }
 
     #write() {
-        try {
-            fs.mkdirSync(path.dirname(this.#file), { recursive: true });
-            fs.writeFileSync(this.#file, JSON.stringify(this.values, null, 2));
-        } catch (error) {
-            console.warn('[pet] could not save settings:', error.message);
-        }
+        writeJsonFile(this.#file, this.values, MAX_BYTES);
     }
 
     /**
-     * Returns the settings the renderer may see (no paths or window position).
+     * Returns the settings the renderer may see: the public keys only (no
+     * paths, window position or anything else that found its way in).
      *
      * @return {object} Public settings.
      */
     toPublic() {
-        const publicValues = { ...this.values };
-        for (const key of PRIVATE_SETTING_KEYS) {
-            delete publicValues[key];
-        }
-        return publicValues;
+        return Object.fromEntries(PUBLIC_SETTING_KEYS.map((key) => [key, this.values[key]]));
     }
 }
 
-module.exports = { SettingsStore };
+module.exports = { SettingsStore, isValidSetting };

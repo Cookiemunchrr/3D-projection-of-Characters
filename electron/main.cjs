@@ -29,10 +29,15 @@ if (process.platform === 'linux') {
     app.commandLine.appendSwitch('enable-transparent-visuals');
 }
 if (process.env.PET_SOFTWARE_GL) {
-    // CI / headless boxes without a GPU
-    app.commandLine.appendSwitch('use-angle', 'swiftshader');
-    app.commandLine.appendSwitch('enable-unsafe-swiftshader');
-    app.commandLine.appendSwitch('ignore-gpu-blocklist');
+    if (process.platform === 'linux') {
+        // CI / headless boxes without a GPU: WebGL in software (SwiftShader)
+        app.commandLine.appendSwitch('use-angle', 'swiftshader');
+        app.commandLine.appendSwitch('enable-unsafe-swiftshader');
+        app.commandLine.appendSwitch('ignore-gpu-blocklist');
+    } else {
+        // macOS builds of Electron (44+) ship only Metal ANGLE: forcing SwiftShader leaves no WebGL at all
+        console.warn('[pet] PET_SOFTWARE_GL is only used on Linux; using the GPU');
+    }
 }
 
 /**

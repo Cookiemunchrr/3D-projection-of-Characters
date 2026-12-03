@@ -25,6 +25,7 @@ const MIN_ACT_GAP_MS = 400;
  * @property {string[]} meanings Every known meaning.
  * @property {() => string[]} listMoves State moves she can be asked to do.
  * @property {(isThinking: boolean) => void} showThinking Shows (or ends) a "thinking" look while a mind works.
+ * @property {() => void} hush Takes down the line on screen (after "forget everything").
  */
 
 /**

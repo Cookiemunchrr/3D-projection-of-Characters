@@ -46,6 +46,7 @@ export class InnerState {
      * @param {{mood?: number, energy?: number, boredom?: number, affinity?: number}} saved Saved values.
      */
     constructor(saved = {}) {
+        saved = saved && typeof saved === 'object' ? saved : {}; // a broken save starts at resting levels
         this.mood = clamp01(Number.isFinite(saved.mood) ? saved.mood : RESTING_LEVELS.mood);
         this.energy = clamp01(Number.isFinite(saved.energy) ? saved.energy : RESTING_LEVELS.energy);
         this.boredom = clamp01(Number.isFinite(saved.boredom) ? saved.boredom : RESTING_LEVELS.boredom);

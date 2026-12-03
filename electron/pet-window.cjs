@@ -5,6 +5,7 @@ const { BrowserWindow, screen } = require('electron');
 const { computeWindowSize } = require('../shared/pet-config.cjs');
 
 const TICK_MS = 50;
+const PET_PAGE_ORIGIN = 'pet://app/'; // the bundled renderer; only it may talk to the main process
 const IS_LINUX = process.platform === 'linux';
 
 /**
@@ -48,6 +49,21 @@ class PetWindow {
     /** Whether the window exists. */
     get exists() {
         return Boolean(this.#window) && !this.#window.isDestroyed();
+    }
+
+    /**
+     * Returns whether an IPC message came from the pet's own page: this
+     * window's main frame, showing the bundled renderer (pet://app/).
+     *
+     * @param {Electron.IpcMainEvent | Electron.IpcMainInvokeEvent} event The IPC event.
+     * @return {boolean} True for the pet page.
+     */
+    isPetPage(event) {
+        if (!this.exists || !event || event.sender !== this.#window.webContents) {
+            return false;
+        }
+        const frame = event.senderFrame;
+        return Boolean(frame) && frame === this.#window.webContents.mainFrame && frame.url.startsWith(PET_PAGE_ORIGIN);
     }
 
     /** Whether the window is shown. */
@@ -125,7 +141,7 @@ class PetWindow {
         // never navigate away from the bundled page or open new windows
         window.webContents.on('will-navigate', (event) => event.preventDefault());
         window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-        window.loadURL('pet://app/index.html');
+        window.loadURL(`${PET_PAGE_ORIGIN}index.html`);
         this.#startTicking();
     }
 

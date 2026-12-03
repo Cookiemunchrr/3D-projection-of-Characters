@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { net, protocol } = require('electron');
-const { isInsideDir } = require('./library.cjs');
+const { canonicalPath, isInsideDir } = require('./library.cjs');
 
 /**
  * Registers pet:// as a privileged scheme. Must run before the app is ready.
@@ -58,7 +58,9 @@ function resolveLoosely(file) {
 }
 
 /**
- * Returns the local file a pet:// request maps to, or a Response to send instead.
+ * Returns the local file a pet:// request maps to, or a Response to send
+ * instead. Every check runs on the canonical target (symlinks followed), so a
+ * link inside an allowed folder cannot reach outside it.
  *
  * @param {URL} url The request URL.
  * @param {string} rendererDir The bundled renderer folder.
@@ -66,18 +68,19 @@ function resolveLoosely(file) {
  * @return {string | Response | null} File path, an error response, or null when unknown.
  */
 function resolveRequest(url, rendererDir, library) {
+    const forbidden = new Response('forbidden', { status: 403 });
     const pathname = decodeURIComponent(url.pathname).replace(/\\/g, '/');
     if (url.host === 'app') {
-        const file = path.join(rendererDir, path.normalize(pathname));
-        return isInsideDir(file, rendererDir) ? file : new Response('forbidden', { status: 403 });
+        const file = canonicalPath(path.join(rendererDir, path.normalize(pathname)));
+        const root = canonicalPath(rendererDir);
+        return file && root && isInsideDir(file, root) ? file : forbidden;
     }
     if (url.host === 'model') {
         const rest = pathname.replace(/^\/_\//, '');
-        const file = path.resolve(/^[A-Za-z]:\//.test(rest) ? rest : `/${rest}`);
-        if (!library.isAllowed(file)) {
-            return new Response('forbidden', { status: 403 });
-        }
-        return resolveLoosely(file);
+        const requested = path.resolve(/^[A-Za-z]:\//.test(rest) ? rest : `/${rest}`);
+        const found = resolveLoosely(requested);
+        // not found and not allowed answer alike, so the renderer cannot probe the disk
+        return (found && library.resolveServable(found)) || forbidden;
     }
     return null;
 }

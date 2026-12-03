@@ -16,15 +16,24 @@ log when done.
   characters (Silver Wolf, Remielle), .vmd dances and idle clips with
   soundtrack, MMD hair / cloth physics, tray menu, browser preview, and an
   offline companion agent (chat, moods, local memory).
-- **Checks:** `npm run lint` clean; `npm run test:unit` (49 tests),
+- **Runtime:** Electron 45.3.4 (supported; was 33.x until 2026-12-03).
+- **Checks:** `npm run lint` clean; `npm run test:unit` (69 tests),
   `npm test` (browser smoke) and
-  `npm run test:electron` pass on macOS (arm64, Node 26) and on Ubuntu
-  24.04 with Node 22 (GitHub Actions CI, `.github/workflows/ci.yml`). With
+  `npm run test:electron` pass on macOS (arm64, Node 26). Ubuntu 24.04 /
+  Node 22 CI (`.github/workflows/ci.yml`) last passed on Electron 33; the
+  Electron 45 upgrade has not run in CI yet. `npm run test:pack` (new) stops
+  by design until `electron/json-file.cjs` is committed (see *Review-fix round*). With
   `PET_FIXTURES` + `PET_MOTION` the dance checks pass on the four local MMD
   models with a classic IK motion (IRIS OUT), and on SW999 with a baked
   motion (Lunxian).
 
 ## Known issues
+
+- [ ] **`npm audit`: cross-spawn 7.0.6 (critical, Windows-only command
+  injection when spawning .bat files).** Dev-only (eslint,
+  @electron/packager → @malept/cross-spawn-promise); not in the packaged app.
+  The fix (7.1.x) was published 2026-11-28; take it through an `overrides`
+  entry once it is two weeks old (after 2026-12-12). Do not `audit fix --force`.
 
 - [ ] Foot separation is a floor-plane clamp on the IK targets; knees and
   thighs can still touch in deep crossed-leg poses on very slim models
@@ -51,6 +60,44 @@ log when done.
   (`electron/pet-window.cjs`).
 
 ## Next up
+
+### Review-fix round — resume here (started 2026-12-02)
+
+Driven by an external review: fix in priority order, each with a regression
+test that fails first. Rules: no commits / pushes unless asked; temporary
+profiles and synthetic sentinels only; no paid or live provider calls in
+tests; report mocked vs live coverage separately; no new characters, dance
+polish or style cleanup this round; keep `contextIsolation`, `sandbox` on and
+`nodeIntegration` off.
+
+- [x] P1.1 safe packaging, P1.2 pet:// canonical boundary, P1.3 reliable
+  forget, P1.4 persistence / settings / IPC hardening, Electron 33 → 45.3.4
+  (see the 2026-12-03 log).
+- [ ] **Finish P1 verification:** `electron/json-file.cjs` (and the new
+  tests / scripts) are untracked, so `scripts/pack.mjs` now refuses to package
+  (correctly). Once the user commits (or `git add`s) them, run
+  `npm run test:pack` and confirm the packaged Electron 45 app launches.
+  Then push so CI checks Electron 45 on Linux (software GL path).
+- [ ] **P2.5 stale motion loads:** guard at the mutation boundary
+  (MotionDirector / MMDAvatar) so a slower, older load cannot replace a newer
+  one; regression with two overlapping loads.
+- [ ] **P2.6 second launch:** `pet-controller` `handleSecondLaunch` must
+  show *and* un-pause the renderer for `--chat`, `--say`, `--do`.
+- [ ] **P2.7 speech lifecycle:** backpressure, interruption, and memory
+  records only what was actually shown.
+- [ ] **P2.8 favorite key:** memory stores `favorite-food`, scripted mind
+  looks up `favorite food` (`FAVORITE_KEY_PREFIX`); regression through
+  `handleMessage` → reload → bored remark (the old test injected the key).
+- [ ] **P3 companion:** async request lifecycle (cancel, timeout, stale
+  replies, thinking indicator, serializable context); one cloud provider and
+  Ollama in the main process; OS credential store via `safeStorage` that
+  fails explicitly when unavailable (never plaintext); remote sending opt-in;
+  fake HTTP provider server for tests. No desktop control or perception.
+- [ ] **P4:** permissive fixtures with provenance, honest README claims,
+  licensing note (MIT covers the code only, not Silver Wolf or any
+  character / model rights).
+- [ ] Final report: fixes by priority, each failure + its regression,
+  commands and results, the working companion flow, blockers, next 3 steps.
 
 **Direction:** an interactive companion agent — see
 [AGENT_DESIGN.md](AGENT_DESIGN.md) for the plan and phases.
@@ -101,6 +148,19 @@ standard.
 
 ## Decisions
 
+- **2026-12-03 — Packages hold git-tracked files only, and packaging fails
+  if one needs an untracked file.** Including untracked files would ship
+  stray local secrets inside allowlisted folders (the pack check plants one
+  in `electron/`). `scripts/pack.mjs` checks every local `require` resolves.
+- **2026-12-03 — Electron 45.3.4.** Supported majors were 43–45; 45 has the
+  longest support. Chosen ≥ 2 weeks after release.
+- **2026-12-03 — Software GL (`PET_SOFTWARE_GL`) is Linux-only.** macOS
+  Electron 44+ ships only Metal ANGLE; asking for SwiftShader left no WebGL
+  at all. Mac test machines use their GPU.
+- **2026-12-03 — Only the pet page may use IPC.** Every handler checks
+  `event.sender` / `senderFrame` against the pet window's main frame on
+  `pet://app/` (`PetWindow.isPetPage`); invokes from elsewhere throw.
+
 - **2026-12-02 — Return focus on macOS by hiding the app for a moment.**
   `blur()` does not hand the keyboard to another app on macOS, and Electron
   exposes no plain "deactivate"; `app.hide()` followed by `showInactive()` on
@@ -148,6 +208,40 @@ standard.
   Electron can require it; esbuild bundles it for the renderer).
 
 ## Log
+
+### 2026-12-03 (review-fix round, P1 — in progress)
+
+- **Packaging (P1.1):** `scripts/pack.mjs` stages only git-tracked
+  `electron/`, `shared/`, `assets/`, `LICENSE` plus `dist/renderer` and a
+  trimmed package.json; `npm run pack` uses it. `test/pack-check.mjs`
+  (`npm run test:pack`) plants sentinel models, motions, music,
+  `.claude` settings / worktrees, `.env` and a stray secret in `electron/`,
+  packages, unpacks `app.asar`, proves none shipped, then launches the
+  packaged app with a fresh profile. New: refuses to package when a module
+  needs an untracked file (found because the packaged app hung on Electron's
+  "App threw an error" dialog over the untracked `json-file.cjs`).
+- **pet:// (P1.2):** canonical paths (`realpathSync.native`) for roots and
+  targets, servable-extension allowlist on both the requested and real file,
+  identical 403 for missing / refused; CSP `script-src 'self' 'wasm-unsafe-eval'`.
+  Electron test covers traversal, encoded traversal, symlinked file / folder
+  escapes, aliases (`/var` vs `/private/var`), Unicode names.
+- **Forget (P1.3):** agent generation counter drops late replies and queued
+  intents; menu reset and "forget everything" share one path, hush the
+  bubble and save at once (`test/unit/agent-forget.test.mjs`, 7 tests).
+- **Persistence / settings / IPC (P1.4):** `electron/json-file.cjs` (bounded
+  reads, atomic writes); `sanitizeAgentData`; settings allowlist with per-key
+  validators and a public-key list for the renderer
+  (`test/unit/persistence.test.mjs`, 15 tests). `electron/ipc.cjs` refuses
+  other senders, ignores out-of-range coordinates and non-model drop paths;
+  the Electron test drives a rogue `nodeIntegration` window and bad values
+  from the pet page (failed before the fix, passes after).
+- **Electron 33 → 45.3.4;** `PET_SOFTWARE_GL` Linux-only; the Electron test
+  finds the pet window by its `pet://app/` URL.
+- **Checks (macOS):** lint clean; unit 69/69; `npm test` all passed;
+  `PET_HIDDEN=1 npm run test:electron` all passed on Electron 45.3.4;
+  `npm run test:pack`: packaging and leak checks pass, packaged launch not yet
+  verified (blocked on the untracked file, see *Next up*). Not run this round:
+  CI on Linux, dance checks with fixtures.
 
 ### 2026-12-02 (known issues: focus, fade timing, snap check)
 

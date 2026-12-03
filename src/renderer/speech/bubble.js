@@ -71,6 +71,7 @@ export class Bubble {
     /** Hides the bubble (with its fade-out). */
     hide() {
         clearTimeout(this.#timer);
+        this.#speechEndsAt = 0;
         this.#element.classList.remove('show');
         this.#timer = setTimeout(() => {
             this.#element.hidden = true;

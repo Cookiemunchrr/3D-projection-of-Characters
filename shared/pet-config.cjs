@@ -45,6 +45,16 @@ const PRIVATE_SETTING_KEYS = Object.freeze(['modelPath', 'modelHalfWidth', 'moti
 const MODEL_EXTENSIONS = Object.freeze(['pmx', 'pmd', 'vrm', 'glb', 'gltf']);
 const MOTION_EXTENSIONS = Object.freeze(['vmd']);
 const AUDIO_EXTENSIONS = Object.freeze(['wav', 'mp3', 'ogg', 'm4a', 'flac']);
+/** Images a model may use as textures (MMD sphere maps: spa / sph). */
+const TEXTURE_EXTENSIONS = Object.freeze(['png', 'jpg', 'jpeg', 'bmp', 'tga', 'dds', 'gif', 'webp', 'ktx2', 'tif',
+    'tiff', 'spa', 'sph']);
+/** Model data files that are not models themselves (glTF buffers). */
+const MODEL_DATA_EXTENSIONS = Object.freeze(['bin']);
+
+/** Bounds on what the agent remembers; the renderer and the main process (agent.json) both enforce them. */
+const MEMORY_LIMITS = Object.freeze({ episodes: 200, facts: 100, textLength: 500, keyLength: 40 });
+/** agent.json format version. */
+const AGENT_SAVE_VERSION = 1;
 
 /** Move ids travel through the menu and the command line; they must match this. */
 const MOVE_NAME_PATTERN = /^[a-z]{1,20}$/;
@@ -79,6 +89,10 @@ module.exports = {
     MODEL_EXTENSIONS,
     MOTION_EXTENSIONS,
     AUDIO_EXTENSIONS,
+    TEXTURE_EXTENSIONS,
+    MODEL_DATA_EXTENSIONS,
     MOVE_NAME_PATTERN,
+    MEMORY_LIMITS,
+    AGENT_SAVE_VERSION,
     computeWindowSize,
 };
