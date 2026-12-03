@@ -3,6 +3,7 @@
 // conversational offline, and will be the fallback when a model is
 // unreachable or over budget.
 import { AGENT_EVENTS } from '../event-bus.js';
+import { normalizeFactKey } from '../memory.js';
 import { Mind } from './mind.js';
 
 const NAME_PATTERN = /\b(?:my name is|call me|i am called|i'm called)\s+([\p{L}][\p{L}\p{N}' -]{0,30})/iu;
@@ -16,7 +17,9 @@ const MOVE_ALIASES = Object.freeze({
 });
 /** Chance that a bored remark brings up one of the user's favorites instead of a plain line. */
 const FAVORITE_REMARK_CHANCE = 0.4;
-const FAVORITE_KEY_PREFIX = 'favorite ';
+// Facts are stored under normalized keys ("favorite ice cream" → "favorite-ice-cream"),
+// so the mind writes the topic in that form too and reads it back with spaces.
+const FAVORITE_KEY_PREFIX = 'favorite-';
 
 /**
  * Returns `name` with its first letter in upper case and surrounding
@@ -102,7 +105,7 @@ export class ScriptedMind extends Mind {
         const favorites = context.facts.filter((fact) => fact.key.startsWith(FAVORITE_KEY_PREFIX));
         if (favorites.length && this.#random() < FAVORITE_REMARK_CHANCE) {
             const fact = favorites[Math.floor(this.#random() * favorites.length)];
-            const topic = fact.key.slice(FAVORITE_KEY_PREFIX.length);
+            const topic = fact.key.slice(FAVORITE_KEY_PREFIX.length).replaceAll('-', ' ');
             return [
                 { type: 'express', meaning: 'curious' },
                 { type: 'say', text: context.speak('chatBoredFavorite', { topic, value: fact.value }) },
@@ -136,7 +139,7 @@ export class ScriptedMind extends Mind {
         const topic = match[1].trim();
         const value = match[2].trim();
         return [
-            { type: 'remember', key: `${FAVORITE_KEY_PREFIX}${topic}`, value },
+            { type: 'remember', key: `${FAVORITE_KEY_PREFIX}${normalizeFactKey(topic)}`, value },
             { type: 'express', meaning: 'agree' },
             { type: 'say', text: context.speak('chatNoted', { topic, value }) },
         ];

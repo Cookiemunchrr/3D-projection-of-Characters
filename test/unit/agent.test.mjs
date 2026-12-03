@@ -21,7 +21,9 @@ function createFakeBody() {
         canAct() {
             return this.isFree;
         },
-        say: (text) => calls.push(['say', text]),
+        say: (text) => calls.push(['say', text]) > 0,
+        canSay: () => true,
+        interrupt: () => {},
         act: (move) => {
             calls.push(['act', move]);
             return 1;
@@ -214,10 +216,22 @@ describe('Agent with ScriptedMind', () => {
         created.agent.flush();
     });
 
+    // Review-fix P2.8: told in chat, saved, reloaded, then brought up when bored —
+    // the whole path, so the key the memory stores is the key the mind looks for.
+    it('favorite_toldInChatThenReloaded_broughtUpWhenBored', async () => {
+        const first = createAgent();
+        await first.agent.handleMessage('my favorite ice cream is pistachio');
+        first.agent.flush();
+        const second = createAgent(createFakeStore(first.store.saved));
+        await second.agent.load();
+        assert.deepEqual(ignoreFor(second, 10), ['chatBoredFavorite|topic=ice cream|value=pistachio']);
+        second.agent.flush();
+    });
+
     it('react_boredKnowingAFavorite_bringsItUp', () => {
         const mind = new ScriptedMind({ random: () => 0 });
         const context = {
-            facts: [{ key: 'favorite food', value: 'pizza' }], moves: MOVES, feelings: { energy: 'awake' }, speak,
+            facts: [{ key: 'favorite-food', value: 'pizza' }], moves: MOVES, feelings: { energy: 'awake' }, speak,
         };
         const intents = mind.react({ type: AGENT_EVENTS.BORED }, context);
         assert.deepEqual(intents, [

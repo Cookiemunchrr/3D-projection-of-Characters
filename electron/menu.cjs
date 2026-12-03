@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { Menu } = require('electron');
-const { FRAME_RATES, SIZES } = require('../shared/pet-config.cjs');
+const { COMPANION_MINDS, FRAME_RATES, SIZES } = require('../shared/pet-config.cjs');
 const { isIdleMotion } = require('./library.cjs');
 
 const ZOOM_STEPS = [0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.5, 1.75, 2];
@@ -43,6 +43,37 @@ function buildModelItems(controller) {
         { type: 'separator' },
         { label: 'Load model file… (.pmx .vrm .glb)', click: () => controller.pickModel() },
         { label: 'Open models folder', click: () => controller.openFolder(library.userModelDir) },
+    ];
+}
+
+/**
+ * Returns the "Her mind" submenu: who writes her replies, the API key and the
+ * agreement to send chats off this computer.
+ *
+ * @param {PetController} controller The app controller.
+ * @return {object[]} Menu items.
+ */
+function buildMindItems(controller) {
+    const values = controller.settings.values;
+    const hasKey = controller.credentials.hasKey('anthropic');
+    return [
+        ...Object.entries(COMPANION_MINDS).map(([mind, label]) => ({
+            label,
+            type: 'radio',
+            checked: values.companionMind === mind,
+            click: () => controller.setCompanionMind(mind),
+        })),
+        { type: 'separator' },
+        { label: hasKey ? 'Replace Anthropic API key…' : 'Set Anthropic API key…',
+            click: () => controller.openKeyEntry() },
+        { label: 'Remove Anthropic API key', enabled: hasKey, click: () => controller.removeKey() },
+        {
+            label: 'Allow sending chats off this computer',
+            type: 'checkbox',
+            checked: values.cloudConsent === true,
+            click: (item) => (item.checked ? controller.askCloudConsent().then(() => controller.refreshMenu())
+                : controller.revokeCloudConsent()),
+        },
     ];
 }
 
@@ -172,6 +203,7 @@ function buildPetMenu(controller) {
             ...(controller.chatShortcut ? { accelerator: controller.chatShortcut, registerAccelerator: false } : {}),
             click: () => controller.openChat(),
         },
+        { label: 'Her mind', submenu: buildMindItems(controller) },
         {
             label: 'Memory',
             submenu: [

@@ -66,9 +66,14 @@ export class Agent {
     #queue;
     #saveTimer = null;
     #isThinking = false;
+    #thinkingTimer = null;
+    #replyController = null; // aborts the reply in progress when it is no longer wanted
     // Bumped whenever she forgets everything: a mind reply begun before that
     // belongs to the forgotten conversation and is dropped.
     #generation = 0;
+    // Bumped with every message: only the reply to the latest one is used, so a
+    // slow answer to an older question cannot arrive after the newer answer.
+    #turn = 0;
     #boredRemarkGapMs = BORED_REMARK_GAP_MS;
     #nextBoredRemarkAt;
 
@@ -104,28 +109,48 @@ export class Agent {
     }
 
     /**
-     * Handles a message from the user: asks the mind and queues its intents.
+     * Handles a message from the user: interrupts what is left of her last
+     * reply, asks the mind and queues its intents.
      *
      * @param {string} text What the user typed.
-     * @return {Promise<object[]>} The intents that were accepted.
+     * @return {Promise<object[]>} The intents that were accepted (none when a newer message came first).
      */
     async handleMessage(text) {
         const message = String(text ?? '').trim().slice(0, MAX_MESSAGE_LENGTH);
         if (!message) {
             return [];
         }
+        const turn = ++this.#turn;
+        this.#cancelReply(); // the user has moved on: the old reply, and what is left of it, would be out of place
+        this.#queue.clear();
+        this.#body.interrupt();
+        const controller = new AbortController();
+        this.#replyController = controller;
         this.bus.emit(AGENT_EVENTS.USER_MESSAGE, { text: message });
         const generation = this.#generation;
-        const thinkingTimer = setTimeout(() => this.#setThinking(true), THINKING_DELAY_MS);
+        clearTimeout(this.#thinkingTimer); // an older message no longer gets a thinking look of its own
+        this.#thinkingTimer = setTimeout(() => this.#setThinking(true), THINKING_DELAY_MS);
         let intents = [];
         try {
-            intents = await this.mind.respond(message, this.buildContext());
+            intents = await this.mind.respond(message, this.buildContext(), { signal: controller.signal });
         } catch (error) {
-            console.error(`[pet] the ${this.mind.name} mind failed:`, error);
-            intents = [{ type: 'express', meaning: 'unsure' }, { type: 'say', text: this.#speak('chatUnknown') }];
+            if (error && error.isCancelled) {
+                intents = [];
+            } else {
+                console.error(`[pet] the ${this.mind.name} mind failed:`, error);
+                intents = [{ type: 'express', meaning: 'unsure' }, { type: 'say', text: this.#speak('chatUnknown') }];
+            }
         } finally {
-            clearTimeout(thinkingTimer);
-            this.#setThinking(false);
+            if (this.#replyController === controller) {
+                this.#replyController = null;
+            }
+            if (turn === this.#turn) { // otherwise a newer message is still being thought about
+                clearTimeout(this.#thinkingTimer);
+                this.#setThinking(false);
+            }
+        }
+        if (turn !== this.#turn || controller.signal.aborted) {
+            return [];
         }
         return this.#accept(intents, generation);
     }
@@ -142,6 +167,7 @@ export class Agent {
             recent: this.memory.listRecentEpisodes(12),
             character: { name: this.#getCharacterName() },
             moves: this.#body.listMoves(),
+            meanings: this.#body.meanings,
             speak: (situation, values) => this.#speak(situation, values),
         };
     }
@@ -214,6 +240,13 @@ export class Agent {
         this.bus.emit(AGENT_EVENTS.BORED);
     }
 
+    #cancelReply() {
+        if (this.#replyController) {
+            this.#replyController.abort();
+            this.#replyController = null;
+        }
+    }
+
     #setThinking(isThinking) {
         if (isThinking === this.#isThinking) {
             return;
@@ -227,6 +260,9 @@ export class Agent {
     // is still working on (they belong to the forgotten conversation).
     #forgetEverything() {
         this.#generation += 1;
+        this.#cancelReply();
+        clearTimeout(this.#thinkingTimer);
+        this.#setThinking(false);
         this.memory.clear();
         this.state = new InnerState();
         this.#queue.clear();

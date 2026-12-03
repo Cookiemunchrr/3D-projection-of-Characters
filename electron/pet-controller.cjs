@@ -4,7 +4,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { Tray, dialog, globalShortcut, nativeImage, shell } = require('electron');
-const { MODEL_EXTENSIONS, MOTION_EXTENSIONS, MOVE_NAME_PATTERN } = require('../shared/pet-config.cjs');
+const { COMPANION_MINDS, MODEL_EXTENSIONS, MOTION_EXTENSIONS, MOVE_NAME_PATTERN } = require('../shared/pet-config.cjs');
 const { isIdleMotion, isModelFile, isMotionFile } = require('./library.cjs');
 const { buildPetMenu } = require('./menu.cjs');
 
@@ -48,12 +48,17 @@ class PetController {
      * Creates the controller.
      *
      * @param {{app: Electron.App, settings: SettingsStore, library: Library, petWindow: PetWindow,
-     *         agentStore: AgentStore, assetsDir: string}} parts The Electron app, collaborators, and the folder
-     *         with tray icons.
+     *         agentStore: AgentStore, assetsDir: string, companion?: CompanionService,
+     *         credentials?: CredentialStore, keyWindow?: KeyWindow}} parts The Electron app, collaborators, the
+     *         folder with tray icons, and her language-model mind: the service, the key store and the key window.
      */
-    constructor({ app, settings, library, petWindow, agentStore, assetsDir }) {
+    constructor({ app, settings, library, petWindow, agentStore, assetsDir, companion = null, credentials = null,
+        keyWindow = null }) {
         this.#app = app;
         this.agentStore = agentStore;
+        this.companion = companion;
+        this.credentials = credentials;
+        this.keyWindow = keyWindow;
         this.settings = settings;
         this.library = library;
         this.petWindow = petWindow;
@@ -300,10 +305,7 @@ class PetController {
 
     /** Opens the chat box over the pet and gives the window the keyboard. */
     openChat() {
-        if (!this.petWindow.isVisible) {
-            this.petWindow.show();
-            this.send({ type: 'pause', paused: false });
-        }
+        this.#reveal();
         this.petWindow.focus(this.#app);
         this.send({ type: 'chat' });
     }
@@ -373,6 +375,94 @@ class PetController {
         }
         this.agentStore.clear();
         this.send({ type: 'agent-reset' });
+    }
+
+    // ---- her language-model mind ------------------------------------------
+
+    /**
+     * Switches who writes her replies. A provider that sends chats off this
+     * machine needs the user's agreement first; Claude also needs a key.
+     *
+     * @param {string} mind A key of COMPANION_MINDS.
+     * @return {Promise<void>} Settles once switched (or declined).
+     */
+    async setCompanionMind(mind) {
+        if (!Object.hasOwn(COMPANION_MINDS, mind)) {
+            return;
+        }
+        const values = this.settings.values;
+        if (mind === 'anthropic' && !this.credentials.isAvailable()) {
+            dialog.showErrorBox('Desktop Pet', 'Claude needs an API key, and this computer has no system credential '
+                    + 'store to keep it safe in, so it cannot be used here. (On Linux, install and unlock a keyring '
+                    + 'such as GNOME Keyring or KWallet.) Ollama works without a key.');
+            this.refreshMenu();
+            return;
+        }
+        const previous = values.companionMind;
+        values.companionMind = mind;
+        if (this.companion.isRemote() && values.cloudConsent !== true && !(await this.askCloudConsent())) {
+            values.companionMind = previous;
+            this.refreshMenu();
+            return;
+        }
+        this.companion.cancelAll();
+        this.settings.save();
+        this.#sendSettings();
+        this.refreshMenu();
+        if (mind === 'anthropic' && !this.credentials.hasKey('anthropic')) {
+            this.openKeyEntry();
+        }
+    }
+
+    /**
+     * Asks whether chats may be sent to a provider off this machine.
+     *
+     * @return {Promise<boolean>} Whether the user agreed (remembered in `cloudConsent`).
+     */
+    async askCloudConsent() {
+        const { response } = await dialog.showMessageBox({
+            type: 'question',
+            buttons: ['Allow', 'Cancel'],
+            defaultId: 1,
+            cancelId: 1,
+            message: 'Send your chats with her to a language model outside this computer?',
+            detail: 'Each time you talk to her, the provider receives your message, her last few lines of '
+                    + 'conversation, the facts she remembers about you and how she feels. Nothing is sent '
+                    + 'until you agree. You can take this back any time under "Her mind".',
+        });
+        const isAllowed = response === 0;
+        this.settings.values.cloudConsent = isAllowed;
+        this.settings.save();
+        return isAllowed;
+    }
+
+    /** Takes back the agreement to send chats off this machine; a remote mind goes back to offline. */
+    revokeCloudConsent() {
+        this.settings.values.cloudConsent = false;
+        this.companion.cancelAll();
+        if (this.companion.isRemote()) {
+            this.settings.values.companionMind = 'scripted';
+            this.#sendSettings();
+        }
+        this.settings.save();
+        this.refreshMenu();
+    }
+
+    /** Opens the window that asks for an Anthropic API key. */
+    openKeyEntry() {
+        if (!this.credentials.isAvailable()) {
+            dialog.showErrorBox('Desktop Pet', 'This computer has no system credential store, so an API key '
+                    + 'cannot be kept safely and is not saved.');
+            return;
+        }
+        this.keyWindow.open();
+    }
+
+    /** Deletes the saved Anthropic API key. */
+    removeKey() {
+        this.credentials.removeKey('anthropic');
+        this.companion.cancelAll();
+        this.refreshMenu();
     }
 
     // ---- settings -----------------------------------------------------------
@@ -528,9 +618,20 @@ class PetController {
             petWindow.hide();
             this.send({ type: 'pause', paused: true });
         } else {
-            petWindow.show();
-            this.send({ type: 'pause', paused: false });
+            this.#reveal();
         }
+        this.refreshMenu();
+    }
+
+    // Shows a hidden pet. The renderer pauses while hidden, so showing must
+    // always un-pause it too, or commands sent next land in a frozen page.
+    #reveal() {
+        const petWindow = this.petWindow;
+        if (!petWindow.exists || petWindow.isVisible) {
+            return;
+        }
+        petWindow.show();
+        this.send({ type: 'pause', paused: false });
         this.refreshMenu();
     }
 
@@ -541,9 +642,7 @@ class PetController {
      * @param {string[]} argv The second instance's arguments.
      */
     handleSecondLaunch(argv) {
-        if (this.petWindow.exists && !this.petWindow.isVisible) {
-            this.petWindow.show();
-        }
+        this.#reveal();
         for (const argument of argv) {
             if (argument === '--chat') {
                 this.openChat();

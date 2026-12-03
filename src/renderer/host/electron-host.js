@@ -22,6 +22,8 @@ export function createElectronHost(api) {
         onCommand: (callback) => api.onCommand(callback),
         loadAgentState: () => api.loadAgentState(),
         saveAgentState: (data) => api.saveAgentState(data),
+        askCompanion: (request) => api.askCompanion(request),
+        cancelCompanion: (requestId) => api.cancelCompanion(requestId),
         pointerToScreen: (event) => ({ x: event.screenX, y: event.screenY }),
     };
 }

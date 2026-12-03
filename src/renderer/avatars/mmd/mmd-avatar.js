@@ -123,6 +123,7 @@ export class MMDAvatar extends Avatar {
 
     /** Loaded motions by slot: 'dance', and 'clip' (an idle clip). */
     motions = {};
+    #loadRequests = new Map(); // slot → number of the latest load (or clear) asked for
     #grants;
     #legs; // leg IK chains, or null (see mmd-legs.js)
     #fadeFromAnkles = [new THREE.Vector3(), new THREE.Vector3()]; // mesh space, when the fade began
@@ -273,6 +274,9 @@ export class MMDAvatar extends Avatar {
      *         IK / is a baked motion, and how many of its bones this model has.
      */
     async loadMotion(url, slot = 'dance') {
+        // Loads finish in any order; only the latest request for a slot may fill it,
+        // or a slow, older file would replace the one asked for since.
+        const request = this.#nextLoadRequest(slot);
         const motion = await loadMMDMotion(url, this.mesh, {
             restPose: this.restPose,
             applyGrants: () => this.#grants.update(),
@@ -282,15 +286,13 @@ export class MMDAvatar extends Avatar {
             motion.dispose();
             throw new Error('the model was replaced while the motion was loading');
         }
-        const previous = this.motions[slot];
-        this.motions[slot] = motion;
-        if (previous && this.#selectedMotion === previous) {
-            this.#selectedMotion = null;
-            this.#motionTime = -1;
+        if (request !== this.#loadRequests.get(slot)) {
+            motion.dispose();
+            const error = new Error(`a newer ${slot} motion was asked for while this one was loading`);
+            error.isSuperseded = true;
+            throw error;
         }
-        if (previous) {
-            previous.dispose();
-        }
+        this.#replaceMotion(slot, motion);
         return {
             duration: motion.duration,
             reach: motion.reach / this.unitsPerHeight,
@@ -298,6 +300,38 @@ export class MMDAvatar extends Avatar {
             baked: Boolean(motion.root),
             bones: motion.keyedBones,
         };
+    }
+
+    /**
+     * Empties `slot` and cancels any load into it that is still running.
+     *
+     * @param {string} slot 'dance' or 'clip'.
+     */
+    clearMotion(slot = 'dance') {
+        this.#nextLoadRequest(slot);
+        this.#replaceMotion(slot, null);
+    }
+
+    #nextLoadRequest(slot) {
+        const request = (this.#loadRequests.get(slot) || 0) + 1;
+        this.#loadRequests.set(slot, request);
+        return request;
+    }
+
+    #replaceMotion(slot, motion) {
+        const previous = this.motions[slot];
+        if (motion) {
+            this.motions[slot] = motion;
+        } else {
+            delete this.motions[slot];
+        }
+        if (previous && this.#selectedMotion === previous) {
+            this.#selectedMotion = null;
+            this.#motionTime = -1;
+        }
+        if (previous) {
+            previous.dispose();
+        }
     }
 
     /**

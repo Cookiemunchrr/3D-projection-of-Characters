@@ -56,6 +56,13 @@ export const NEUTRAL_LINES = {
         'I don\'t quite follow — try asking me something simpler?',
     ],
     chatThinking: ['…', 'Hmm…'],
+    // her language-model mind could not answer (see agent/minds/remote-mind.js)
+    chatMindSlow: ['Sorry, my thoughts are taking too long. Ask me again?'],
+    chatMindUnreachable: ['I can\'t reach my thinking model right now. Is it running?'],
+    chatMindBusy: ['Too many questions at once — give me a moment.'],
+    chatMindKey: ['My cloud brain needs an API key. Set one under "Her mind" in the menu.'],
+    chatMindConsent: ['I need your OK before I send our chats anywhere. See "Her mind" in the menu.'],
+    chatMindConfused: ['My thoughts came out jumbled. Try that again?'],
     chatBored: [
         'Hey{name}… still there?',
         'It\'s gotten very quiet. Talk to me sometime?',

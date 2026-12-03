@@ -19,7 +19,10 @@ function createBody() {
         },
         say(text) {
             this.calls.push(['say', text]);
+            return true;
         },
+        canSay: () => true,
+        interrupt: () => {},
         act(move) {
             this.calls.push(['act', move]);
             return 1;

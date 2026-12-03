@@ -17,7 +17,9 @@ function createFakeBody({ canAct = true } = {}) {
         canAct() {
             return !this.isBusy;
         },
-        say: (text) => calls.push(['say', text]),
+        say: (text) => calls.push(['say', text]) > 0,
+        canSay: () => true,
+        interrupt: () => {},
         act: (move) => {
             calls.push(['act', move]);
             return move === 'broken' ? 0 : 1.3;

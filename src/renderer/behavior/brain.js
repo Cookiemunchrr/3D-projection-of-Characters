@@ -271,9 +271,10 @@ export class Brain {
      *
      * @param {string} text What she says.
      * @param {object} [options] Bubble options (see Bubble.say).
+     * @return {boolean} Whether the line was shown.
      */
     say(text, options) {
-        this.bubble.say(text, options);
+        return this.bubble.say(text, options);
     }
 
     /** Says hello and waves (once, shortly after start). */

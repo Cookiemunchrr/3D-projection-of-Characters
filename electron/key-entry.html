@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- No page script at all: key-preload.cjs wires the form from its isolated world. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Anthropic API key</title>
+<style>
+  body { font: 13px -apple-system, system-ui, sans-serif; margin: 16px; color: #222; background: #f6f6f6; }
+  p { margin: 0 0 10px; line-height: 1.4; }
+  input { width: 100%; box-sizing: border-box; padding: 6px; font: inherit; }
+  .buttons { margin-top: 12px; text-align: right; }
+  button { font: inherit; padding: 4px 14px; margin-left: 6px; }
+  #status { min-height: 1.4em; color: #b00020; margin-top: 8px; }
+</style>
+</head>
+<body>
+<form id="key-form">
+  <p>Paste your Anthropic API key. It is encrypted with your system's credential store and never shown to her
+    page or saved in plain text. Chats go to Anthropic only while "Her mind" is set to Claude and you have
+    agreed to send them.</p>
+  <input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" autofocus>
+  <div id="status" role="status"></div>
+  <div class="buttons">
+    <button type="button" id="cancel">Cancel</button>
+    <button type="submit">Save key</button>
+  </div>
+</form>
+</body>
+</html>

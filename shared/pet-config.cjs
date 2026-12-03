@@ -37,10 +37,23 @@ const DEFAULT_SETTINGS = Object.freeze({
     modelHalfWidth: 0, // half the model's width at rest, in body heights
     position: null,
     chatShortcut: CHAT_SHORTCUT, // global key that opens / closes the chat box; '' turns it off
+    companionMind: 'scripted', // who writes her replies: a key of COMPANION_MINDS
+    ollamaUrl: 'http://127.0.0.1:11434', // Ollama server; anything but this machine counts as remote
+    ollamaModel: 'llama3.2',
+    anthropicModel: 'claude-opus-5-5',
+    cloudConsent: false, // the user agreed to send chats to a remote provider (set only from the menu)
 });
 
-/** Settings that stay in the main process (paths, window position). */
-const PRIVATE_SETTING_KEYS = Object.freeze(['modelPath', 'modelHalfWidth', 'motionPath', 'position', 'chatShortcut']);
+/** Who can write her replies: offline rules, a local Ollama model, or Claude in the cloud. */
+const COMPANION_MINDS = Object.freeze({
+    scripted: 'Offline (built-in rules)',
+    ollama: 'Ollama (local model)',
+    anthropic: 'Claude (Anthropic, cloud)',
+});
+
+/** Settings that stay in the main process (paths, window position, provider details, consent). */
+const PRIVATE_SETTING_KEYS = Object.freeze(['modelPath', 'modelHalfWidth', 'motionPath', 'position', 'chatShortcut',
+    'ollamaUrl', 'ollamaModel', 'anthropicModel', 'cloudConsent']);
 
 const MODEL_EXTENSIONS = Object.freeze(['pmx', 'pmd', 'vrm', 'glb', 'gltf']);
 const MOTION_EXTENSIONS = Object.freeze(['vmd']);
@@ -85,6 +98,7 @@ module.exports = {
     FRAME_RATES,
     CHAT_SHORTCUT,
     DEFAULT_SETTINGS,
+    COMPANION_MINDS,
     PRIVATE_SETTING_KEYS,
     MODEL_EXTENSIONS,
     MOTION_EXTENSIONS,

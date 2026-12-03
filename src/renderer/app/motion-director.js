@@ -129,12 +129,15 @@ export class MotionDirector {
             this.#soundtrack.pause();
             this.#soundtrack = null;
         }
+        const avatar = this.#getAvatar();
         if (!spec) {
             this.#danceInfo = null;
             this.#brain.danceDuration = 0;
+            if (avatar && avatar.clearMotion) {
+                avatar.clearMotion('dance'); // also cancels a dance still loading
+            }
             return;
         }
-        const avatar = this.#getAvatar();
         if (!avatar || !avatar.loadMotion) {
             if (shouldPlay) {
                 this.#toast.show('Motions (.vmd) are made for MMD skeletons — load a .pmx / .pmd model to dance.',
@@ -161,7 +164,7 @@ export class MotionDirector {
                 this.#startDance();
             }
         } catch (error) {
-            if (token !== this.#danceToken || avatar !== this.#getAvatar()) {
+            if (token !== this.#danceToken || avatar !== this.#getAvatar() || error.isSuperseded) {
                 return; // superseded: nothing to report
             }
             console.error('[pet] motion failed to load', error);
@@ -222,7 +225,7 @@ export class MotionDirector {
             this.#clipInfo = info;
             this.#brain.clipDuration = info.duration;
         } catch (error) {
-            if (token === this.#clipToken && avatar === this.#getAvatar()) {
+            if (token === this.#clipToken && avatar === this.#getAvatar() && !error.isSuperseded) {
                 console.warn(`[pet] idle clip ${spec.name} skipped:`, describeError(error));
             }
         }

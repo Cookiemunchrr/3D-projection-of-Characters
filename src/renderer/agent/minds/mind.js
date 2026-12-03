@@ -1,7 +1,7 @@
 // The Mind contract. A mind turns what she hears and what happens to her into
 // intents (see agent/intents.js). Minds are swappable: ScriptedMind works
-// offline; a language-model mind (Phase 2, see docs/AGENT_DESIGN.md) will sit
-// behind the same two methods.
+// offline; RemoteMind asks a language model through the host and sits behind
+// the same two methods.
 
 /**
  * @typedef {object} MindContext
@@ -10,9 +10,30 @@
  * @property {{kind: string, text: string, at: number}[]} recent Recent episodes, oldest first.
  * @property {{name: string}} character Who she is ('' for the neutral character).
  * @property {string[]} moves State moves she can do.
+ * @property {string[]} meanings Body-language meanings she can express.
  * @property {(situation: string, values?: Record<string, string>) => string} speak A line in her voice for
  *         a situation, with {placeholders} filled in.
  */
+
+/**
+ * Returns the part of a context that may leave the renderer: plain data only
+ * (no voice function), in a fresh copy, so it survives structured cloning and
+ * JSON alike.
+ *
+ * @param {MindContext} context The agent's context.
+ * @return {{feelings: object, facts: object[], recent: object[], character: {name: string}, moves: string[],
+ *         meanings: string[]}} The data.
+ */
+export function serializeContext(context) {
+    return JSON.parse(JSON.stringify({
+        feelings: context.feelings,
+        facts: context.facts,
+        recent: context.recent,
+        character: context.character,
+        moves: context.moves,
+        meanings: context.meanings || [],
+    }));
+}
 
 /**
  * Base class for minds. Subclasses override respond and, optionally, react.
@@ -28,9 +49,11 @@ export class Mind {
      *
      * @param {string} text What the user typed (or said).
      * @param {MindContext} context Her state, memory and voice.
+     * @param {{signal?: AbortSignal}} [options] Aborted when the reply is no longer wanted (a newer message,
+     *         "forget everything"); a mind that waits on something should stop then.
      * @return {Promise<object[]>} Intents, unvalidated.
      */
-    async respond(text, context) {
+    async respond(text, context, options = {}) {
         return [];
     }
 

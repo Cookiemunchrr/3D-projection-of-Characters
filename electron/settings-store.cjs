@@ -2,7 +2,9 @@
 // settings of the right type survive loading; anything else in the file (a
 // hand-added key, a value of the wrong type) is dropped or reset to its
 // default, and only the public ones ever reach the renderer.
-const { DEFAULT_SETTINGS, FRAME_RATES, PRIVATE_SETTING_KEYS, SIZES } = require('../shared/pet-config.cjs');
+const {
+    COMPANION_MINDS, DEFAULT_SETTINGS, FRAME_RATES, PRIVATE_SETTING_KEYS, SIZES,
+} = require('../shared/pet-config.cjs');
 const { readJsonFile, writeJsonFile } = require('./json-file.cjs');
 
 const SAVE_DELAY_MS = 1000;
@@ -13,12 +15,33 @@ const MIN_ZOOM = 0.3;
 const MAX_ZOOM = 3;
 const MAX_HALF_WIDTH = 2;
 const MAX_COORDINATE = 100000;
+const MAX_URL_LENGTH = 200;
+const MODEL_NAME_PATTERN = /^[\w.:/-]{1,100}$/; // provider model ids: 'llama3.2:3b', 'claude-opus-5-5'
 /** Settings the renderer may see: every known setting except the private ones (paths, window position). */
 const PUBLIC_SETTING_KEYS = Object.freeze(Object.keys(DEFAULT_SETTINGS)
         .filter((key) => !PRIVATE_SETTING_KEYS.includes(key)));
 
 const isFiniteIn = (value, min, max) => typeof value === 'number' && Number.isFinite(value) && value >= min
         && value <= max;
+
+/**
+ * Returns whether `value` is a short http(s) URL with no credentials in it.
+ *
+ * @param {unknown} value Any value.
+ * @return {boolean} True when usable as a server address.
+ */
+function isHttpUrl(value) {
+    if (typeof value !== 'string' || value.length > MAX_URL_LENGTH) {
+        return false;
+    }
+    try {
+        const url = new URL(value);
+        return (url.protocol === 'http:' || url.protocol === 'https:') && !url.username && !url.password;
+    } catch {
+        return false;
+    }
+}
+
 const isPathOrNull = (value) => value === null || (typeof value === 'string' && value.length <= MAX_PATH_LENGTH);
 
 /** Whether a value is valid for each setting; a setting without a rule is a boolean. */
@@ -33,6 +56,10 @@ const VALIDATORS = Object.freeze({
             && isFiniteIn(value.x, -MAX_COORDINATE, MAX_COORDINATE)
             && isFiniteIn(value.y, -MAX_COORDINATE, MAX_COORDINATE)),
     chatShortcut: (value) => typeof value === 'string' && value.length <= MAX_SHORTCUT_LENGTH,
+    companionMind: (value) => typeof value === 'string' && Object.hasOwn(COMPANION_MINDS, value),
+    ollamaUrl: isHttpUrl,
+    ollamaModel: (value) => typeof value === 'string' && MODEL_NAME_PATTERN.test(value),
+    anthropicModel: (value) => typeof value === 'string' && MODEL_NAME_PATTERN.test(value),
 });
 
 /**

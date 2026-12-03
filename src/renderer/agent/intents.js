@@ -14,11 +14,14 @@ export const INTENT_TYPES = Object.freeze(['say', 'act', 'express', 'remember', 
 const MAX_SAY_LENGTH = 280;
 const DEFAULT_TTL_MS = 8000;
 const MIN_ACT_GAP_MS = 400;
+const MAX_PENDING = 12; // intents waiting at most; the oldest go first when more arrive
 
 /**
  * @typedef {object} Body
  * @property {() => boolean} canAct Whether she can start a move now.
- * @property {(text: string) => void} say Shows a line.
+ * @property {(text: string) => boolean} say Shows a line; returns whether it reached the screen.
+ * @property {() => boolean} canSay Whether a new line would be seen now (the last one has been read).
+ * @property {() => void} interrupt Lets the next line replace the one on screen at once.
  * @property {(move: string) => number} act Starts a move; returns its length in seconds (0 if it did not start).
  * @property {(name: string) => boolean} isMove Whether `name` is a state move.
  * @property {(meaning: string) => string[]} findMoves State moves tagged with a meaning.
@@ -65,8 +68,9 @@ export function validateIntent(intent, body) {
 
 /**
  * Holds body intents (say / act / express) until the body can carry them out.
- * Lines are said in order, and a line waits for the move queued before it,
- * so "nod, then say yes" looks right.
+ * Lines are said in order, one at a time (each waits until the one before has
+ * been read), and a line waits for the move queued before it, so "nod, then
+ * say yes" looks right.
  */
 export class IntentQueue {
     /**
@@ -107,6 +111,9 @@ export class IntentQueue {
                 this.#pending.push({ intent, expiresAt });
             }
         }
+        if (this.#pending.length > MAX_PENDING) {
+            this.#pending.splice(0, this.#pending.length - MAX_PENDING);
+        }
     }
 
     /** Drops everything waiting. */
@@ -117,7 +124,7 @@ export class IntentQueue {
     /**
      * Carries out what can be carried out now; call every frame.
      *
-     * @return {object[]} The intents carried out this call.
+     * @return {object[]} The intents carried out this call (lines only if they reached the screen).
      */
     update() {
         const now = this.#now();
@@ -129,7 +136,15 @@ export class IntentQueue {
                 continue;
             }
             if (intent.type === 'say') {
-                this.#body.say(intent.text);
+                if (!this.#body.canSay()) {
+                    break; // the line before is still being read
+                }
+                this.#pending.shift();
+                if (this.#body.say(intent.text)) {
+                    done.push(intent);
+                    this.#keepFresh(now); // the rest of the reply waited for this line, not for nothing
+                }
+                continue;
             } else if (now < this.#busyUntil || !this.#body.canAct()) {
                 break; // wait for the body
             } else if (!this.#startMove(intent, now)) {
@@ -140,6 +155,12 @@ export class IntentQueue {
             done.push(intent);
         }
         return done;
+    }
+
+    #keepFresh(now) {
+        for (const entry of this.#pending) {
+            entry.expiresAt = Math.max(entry.expiresAt, now + this.#ttlMs);
+        }
     }
 
     #startMove(intent, now) {

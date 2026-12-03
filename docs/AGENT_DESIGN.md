@@ -39,7 +39,7 @@ plans.
             ┌──────────────────────────── slow mind ─────────────────────────────┐
             │  Mind (interface)                                                    │
  events ──► │    ScriptedMind   (offline, rule-based — Phase 1)                   │
- state  ──► │    LlmMind        (provider adapters, persona, tools — Phase 2)    │
+ state  ──► │    RemoteMind     (model in the main process — Phase 2, started)    │
  memory ──► │  → returns intents: say, act, express, remember, forget             │
             └────────────────────────────────┬────────────────────────────────────┘
                                              │ intents (validated, expiring)
@@ -60,7 +60,7 @@ plans.
 | `InnerState` | `agent/inner-state.js` | Mood (valence), energy, boredom and affinity. Changes with events and time, with no model involved. Biases habits, expressions and line choice; describes itself for prompts. |
 | `MemoryStore` | `agent/memory.js` | Recent episodes (capped log) and facts about the user. Saved through the host; the user can view and clear it. |
 | `Intents` / `IntentQueue` | `agent/intents.js` | The only way a mind affects the world. Validated against the move registry, expires when stale, waits for the body. |
-| `Mind` | `agent/minds/` | `respond(message, context) → intents`, and `react(event, context) → intents`. ScriptedMind now, LlmMind next. |
+| `Mind` | `agent/minds/` | `respond(message, context) → intents`, and `react(event, context) → intents`. ScriptedMind offline; RemoteMind asks a model through the host (`respond` takes an abort signal). |
 | `Agent` | `agent/agent.js` | Wires the parts together, persists state, shows "thinking" while a mind works. |
 | Chat input | `app/chat-input.js` | "Talk to her" from the menu, or the global shortcut (`chatShortcut` setting), opens a text box at her feet. |
 | Persistence | host `loadAgentState` / `saveAgentState` | `agent.json` in the user-data folder (Electron), `localStorage` (browser). |
@@ -105,7 +105,14 @@ the gap doubles (20, 40, then 60 minutes at most), so she never nags.
 
 Phase 1 (agent core) is built: talk to her from the menu or a global
 shortcut, offline; she speaks up when ignored, and her mood shows in the tray.
-Phase 0 is partly done (meaning tags on every move). See [PROGRESS.md](PROGRESS.md).
+Phase 0 is partly done (meaning tags on every move). Phase 2 has its smallest
+useful slice (2026-12-03): `RemoteMind` in the renderer, `CompanionService` in
+the main process with Anthropic (Messages API) and Ollama adapters, one request
+at a time with cancel / timeout / stale-reply protection, keys in `safeStorage`
+(refused when no OS store), and an opt-in before chats leave the machine.
+Replies are a JSON object (`say`, `express`, `act`, `remember`) rather than
+tool calls; no streaming, persona cards or budget caps yet; verified against a
+fake provider only. See [PROGRESS.md](PROGRESS.md).
 
 ## Phases
 

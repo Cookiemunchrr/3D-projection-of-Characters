@@ -16,16 +16,34 @@ export class Bubble {
      * Creates a bubble in `element`.
      *
      * @param {HTMLElement} element The bubble element (hidden when idle).
+     * @param {{now?: () => number}} [options] The clock in ms (injectable for tests).
      */
-    constructor(element) {
+    constructor(element, { now = () => performance.now() } = {}) {
         this.#element = element;
+        this.#now = now;
     }
 
     /** Whether lines are shown at all (the "Speech bubbles" setting). */
     enabled = true;
     #element;
+    #now;
     #timer = null;
     #speechEndsAt = 0;
+    #heldUntil = 0; // a reply line stays up, uncovered, until then
+
+    /**
+     * Returns whether a held line (part of a reply) is still up for reading.
+     *
+     * @return {boolean} True until the held line's time is over, it is released or hidden.
+     */
+    isHolding() {
+        return this.#now() < this.#heldUntil;
+    }
+
+    /** Lets the next line replace a held one at once (a new message interrupts the old reply). */
+    release() {
+        this.#heldUntil = 0;
+    }
 
     /**
      * Returns whether she is saying something right now (for the talking mouth).
@@ -33,20 +51,22 @@ export class Bubble {
      * @param {number} now Time in ms (performance.now()).
      * @return {boolean} True while the line is being spoken.
      */
-    isSpeaking(now = performance.now()) {
+    isSpeaking(now = this.#now()) {
         return now < this.#speechEndsAt;
     }
 
     /**
-     * Shows `text` for a time that suits its length.
+     * Shows `text` for a time that suits its length. A held line is not covered
+     * by lines that are not held themselves until its time is over.
      *
      * @param {string} text What she says.
-     * @param {{tag?: string, ms?: number, force?: boolean}} options A tag chip before the text, how long to show
-     *         it, and whether to show it even when bubbles are turned off.
+     * @param {{tag?: string, ms?: number, force?: boolean, hold?: boolean}} options A tag chip before the text,
+     *         how long to show it, whether to show it even when bubbles are turned off, and whether to hold it.
+     * @return {boolean} Whether the line was shown.
      */
     say(text, options = {}) {
-        if (!this.enabled && !options.force) {
-            return;
+        if ((!this.enabled && !options.force) || (!options.hold && this.isHolding())) {
+            return false;
         }
         const element = this.#element;
         clearTimeout(this.#timer);
@@ -62,16 +82,20 @@ export class Bubble {
         // next frame so the transition runs
         requestAnimationFrame(() => element.classList.add('show'));
         const ms = options.ms || Math.min(MAX_SHOW_MS, MIN_SHOW_MS + text.length * MS_PER_CHARACTER);
+        const now = this.#now();
         this.#speechEndsAt = SPOKEN_PATTERN.test(text)
-            ? performance.now() + Math.min(MAX_SPEECH_MS, text.length * SPEECH_MS_PER_CHARACTER)
+            ? now + Math.min(MAX_SPEECH_MS, text.length * SPEECH_MS_PER_CHARACTER)
             : 0;
+        this.#heldUntil = options.hold ? now + ms : 0;
         this.#timer = setTimeout(() => this.hide(), ms);
+        return true;
     }
 
     /** Hides the bubble (with its fade-out). */
     hide() {
         clearTimeout(this.#timer);
         this.#speechEndsAt = 0;
+        this.#heldUntil = 0;
         this.#element.classList.remove('show');
         this.#timer = setTimeout(() => {
             this.#element.hidden = true;

@@ -8,10 +8,15 @@
 //   pet-controller.cjs  carries out menu, renderer and command-line requests
 //   menu.cjs            the tray / right-click menu
 //   agent-store.cjs     the agent's memory on disk (agent.json)
+//   companion-*.cjs     her language-model mind (providers, requests, consent)
+//   credential-store.cjs, key-window.cjs   API keys, encrypted by the OS
 //   ipc.cjs             messages from the renderer
 const path = require('node:path');
-const { app, globalShortcut, screen } = require('electron');
+const { app, globalShortcut, safeStorage, screen } = require('electron');
 const { AgentStore } = require('./agent-store.cjs');
+const { CompanionService } = require('./companion-service.cjs');
+const { CredentialStore } = require('./credential-store.cjs');
+const { KeyWindow } = require('./key-window.cjs');
 const { registerIpc } = require('./ipc.cjs');
 const { Library } = require('./library.cjs');
 const { PetController } = require('./pet-controller.cjs');
@@ -64,7 +69,12 @@ function startPet() {
         },
     });
     const agentStore = new AgentStore(path.join(app.getPath('userData'), 'agent.json'));
-    controller = new PetController({ app, settings, library, petWindow, agentStore, assetsDir: ASSETS_DIR });
+    const credentials = new CredentialStore({ file: path.join(app.getPath('userData'), 'credentials.json'),
+        safeStorage });
+    const companion = new CompanionService({ settings, credentials });
+    const keyWindow = new KeyWindow({ credentials, onSaved: () => controller.refreshMenu() });
+    controller = new PetController({ app, settings, library, petWindow, agentStore, assetsDir: ASSETS_DIR,
+        companion, credentials, keyWindow });
 
     servePetProtocol({ rendererDir: RENDERER_DIR, library });
     registerIpc(controller);
@@ -79,6 +89,7 @@ function startPet() {
     screen.on('display-metrics-changed', () => controller.resendSettings());
     app.on('will-quit', () => globalShortcut.unregisterAll());
     app.on('before-quit', () => {
+        companion.cancelAll();
         petWindow.stopTicking();
         settings.flush();
     });

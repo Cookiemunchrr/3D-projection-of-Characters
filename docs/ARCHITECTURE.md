@@ -38,7 +38,7 @@ Props.update / Stage.render draws; the alpha probe makes the window click-throug
 | Folder | Responsibility | Depends on |
 | --- | --- | --- |
 | `app/` | Composition root, frame loop, model loading, command handling (`PetApp`); .vmd playback, soundtrack, idle clips (`MotionDirector`); pointer and drag-and-drop (`PointerInput`); notices (`Toast`). | everything below |
-| `agent/` | Her mind (see [AGENT_DESIGN.md](AGENT_DESIGN.md)): `EventBus`, `InnerState` (mood, energy, boredom, affinity), `MemoryStore`, intents and `IntentQueue`, and swappable `Mind`s (`ScriptedMind`). Pure JavaScript, no three.js; talks to the body only through the `Body` adapter (`app/agent-body.js`). | moves (meanings) via the Body |
+| `agent/` | Her mind (see [AGENT_DESIGN.md](AGENT_DESIGN.md)): `EventBus`, `InnerState` (mood, energy, boredom, affinity), `MemoryStore`, intents and `IntentQueue`, and swappable `Mind`s (`ScriptedMind` offline; `RemoteMind`, which asks the host — in Electron the main process's `CompanionService` — and gets intents back). Pure JavaScript, no three.js; talks to the body only through the `Body` adapter (`app/agent-body.js`). | moves (meanings) via the Body |
 | `behavior/` | `Brain`: the state machine — what she does next, habits, clicks, petting, walking, being dragged, falling, facing the cursor. | moves, characters, speech |
 | `moves/` | The **move registry** and every shared move. A move = pose function + duration + flags + menu entry. | nothing but `three` |
 | `animation/` | `Animator`: plays moves by name, cross-fades, adds breathing, blinking and head look-at; `FollowThrough`: damped rotation springs on the upper body for overlapping action. | moves |

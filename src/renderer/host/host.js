@@ -7,7 +7,9 @@
 // showMenu(), saveSettings(patch), modelStatus(status), reportFeelings({mood, energy}), chatClosed(),
 // dropFile(file),
 // onTick(callback), onCommand(callback), pointerToScreen(event), and
-// loadAgentState() / saveAgentState(data) for the agent's memory.
+// loadAgentState() / saveAgentState(data) for the agent's memory. The Electron
+// host also has askCompanion(request) / cancelCompanion(requestId) for her
+// language-model mind; the browser preview has none and stays offline.
 import { createElectronHost } from './electron-host.js';
 import { createWebHost } from './web-host.js';
 

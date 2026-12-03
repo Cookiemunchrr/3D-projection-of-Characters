@@ -15,4 +15,6 @@ contextBridge.exposeInMainWorld('petHost', {
     onCommand: (cb) => ipcRenderer.on('pet:command', (_e, command) => cb(command)),
     loadAgentState: () => ipcRenderer.invoke('pet:agent-load'),
     saveAgentState: (data) => ipcRenderer.send('pet:agent-save', data),
+    askCompanion: (request) => ipcRenderer.invoke('pet:companion-ask', request),
+    cancelCompanion: (requestId) => ipcRenderer.send('pet:companion-cancel', requestId),
 });

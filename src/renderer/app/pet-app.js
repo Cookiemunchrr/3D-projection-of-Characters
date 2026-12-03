@@ -7,6 +7,7 @@
 // avatar poses its skeleton (and simulates hair / cloth) → the stage renders.
 import * as THREE from 'three';
 import { Agent } from '../agent/agent.js';
+import { RemoteMind } from '../agent/minds/remote-mind.js';
 import { Animator } from '../animation/animator.js';
 import { loadAvatar } from '../avatars/index.js';
 import { Brain } from '../behavior/brain.js';
@@ -130,6 +131,7 @@ export class PetApp {
     #axisX = new THREE.Vector3(1, 0, 0);
     #feelingsCheckIn = 0; // seconds until the next feelings check
     #reportedFeelings = '';
+    #scriptedMind = null; // the offline mind, kept while a language model answers
 
     /**
      * Connects to the host, loads the first model and starts the frame loop.
@@ -258,9 +260,27 @@ export class PetApp {
         });
     }
 
+    // Offline rules, or a language model behind the host (only Electron has one).
+    #chooseMind(companionMind) {
+        const wantsRemote = Boolean(companionMind) && companionMind !== 'scripted'
+                && typeof this.host.askCompanion === 'function';
+        if (wantsRemote === (this.agent.mind instanceof RemoteMind)) {
+            return;
+        }
+        this.#scriptedMind ??= this.agent.mind;
+        this.agent.mind = wantsRemote
+            ? new RemoteMind({
+                    ask: (request) => this.host.askCompanion(request),
+                    cancel: (requestId) => this.host.cancelCompanion(requestId),
+                    fallback: this.#scriptedMind,
+                })
+            : this.#scriptedMind;
+    }
+
     #applySettings(changes) {
         const settings = { ...this.#settings, ...changes };
         this.#settings = settings;
+        this.#chooseMind(settings.companionMind);
         this.bubble.enabled = settings.chatter !== false;
         if (!this.bubble.enabled) {
             this.bubble.hide();

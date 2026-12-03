@@ -13,21 +13,33 @@ log when done.
 
 - **Version:** 0.1.0, not yet released or open-sourced.
 - **Works:** built-in pet, PMX / PMD / VRM / GLB models, procedural moves,
-  characters (Silver Wolf, Remielle), .vmd dances and idle clips with
-  soundtrack, MMD hair / cloth physics, tray menu, browser preview, and an
-  offline companion agent (chat, moods, local memory).
+  characters (Silver Wolf, Remielle — recognised in models the user supplies),
+  .vmd dances and idle clips with soundtrack, MMD hair / cloth physics, tray
+  menu, browser preview, and a companion agent (chat, moods, local memory)
+  whose replies come from offline rules, a local Ollama model or Claude
+  (opt-in). The model paths are verified against a fake provider only.
 - **Runtime:** Electron 45.3.4 (supported; was 33.x until 2026-12-03).
-- **Checks:** `npm run lint` clean; `npm run test:unit` (69 tests),
-  `npm test` (browser smoke) and
-  `npm run test:electron` pass on macOS (arm64, Node 26). Ubuntu 24.04 /
-  Node 22 CI (`.github/workflows/ci.yml`) last passed on Electron 33; the
-  Electron 45 upgrade has not run in CI yet. `npm run test:pack` (new) stops
-  by design until `electron/json-file.cjs` is committed (see *Review-fix round*). With
-  `PET_FIXTURES` + `PET_MOTION` the dance checks pass on the four local MMD
-  models with a classic IK motion (IRIS OUT), and on SW999 with a baked
-  motion (Lunxian).
+- **Checks:** see the 2026-12-03 (P2–P4) log entry for the latest run and
+  exactly what was and was not verified. CI (Ubuntu 24.04 / Node 22) checks
+  every push to PR #1. `npm run test:pack` refuses to package while a module
+  the app needs is untracked (by design), so it must run after a commit.
 
 ## Known issues
+
+- [ ] **No live provider call has been verified.** The Anthropic and Ollama
+  adapters are tested only against `test/support/fake-provider-server.mjs`.
+  In particular the Anthropic request's `output_config.effort` and
+  `fallbacks: "default"` (beta `server-side-fallback-2026-07-01`, sent for
+  Opus 5.5 and other models that take it) have never met the real API.
+  First live check: a real key, `companionMind: anthropic`, one message.
+- [ ] Ollama's address and both model names can only be changed in
+  `settings.json`; the menu offers the provider, key and consent only.
+- [ ] The API-key window (`electron/key-window.cjs`) and the consent dialog
+  are not driven by any automated test (the Electron test would have to
+  touch the real Keychain); the store and the service are unit-tested with a
+  fake `safeStorage`.
+- [ ] Replies are not streamed and there is no spending cap beyond one
+  request at a time, `max_tokens` 2048 and a 30 s timeout.
 
 - [ ] **`npm audit`: cross-spawn 7.0.6 (critical, Windows-only command
   injection when spawning .bat files).** Dev-only (eslint,
@@ -73,31 +85,18 @@ polish or style cleanup this round; keep `contextIsolation`, `sandbox` on and
 - [x] P1.1 safe packaging, P1.2 pet:// canonical boundary, P1.3 reliable
   forget, P1.4 persistence / settings / IPC hardening, Electron 33 → 45.3.4
   (see the 2026-12-03 log).
-- [ ] **Finish P1 verification:** `electron/json-file.cjs` (and the new
-  tests / scripts) are untracked, so `scripts/pack.mjs` now refuses to package
-  (correctly). Once the user commits (or `git add`s) them, run
-  `npm run test:pack` and confirm the packaged Electron 45 app launches.
-  Then push so CI checks Electron 45 on Linux (software GL path).
-- [ ] **P2.5 stale motion loads:** guard at the mutation boundary
-  (MotionDirector / MMDAvatar) so a slower, older load cannot replace a newer
-  one; regression with two overlapping loads.
-- [ ] **P2.6 second launch:** `pet-controller` `handleSecondLaunch` must
-  show *and* un-pause the renderer for `--chat`, `--say`, `--do`.
-- [ ] **P2.7 speech lifecycle:** backpressure, interruption, and memory
-  records only what was actually shown.
-- [ ] **P2.8 favorite key:** memory stores `favorite-food`, scripted mind
-  looks up `favorite food` (`FAVORITE_KEY_PREFIX`); regression through
-  `handleMessage` → reload → bored remark (the old test injected the key).
-- [ ] **P3 companion:** async request lifecycle (cancel, timeout, stale
-  replies, thinking indicator, serializable context); one cloud provider and
-  Ollama in the main process; OS credential store via `safeStorage` that
-  fails explicitly when unavailable (never plaintext); remote sending opt-in;
-  fake HTTP provider server for tests. No desktop control or perception.
-- [ ] **P4:** permissive fixtures with provenance, honest README claims,
-  licensing note (MIT covers the code only, not Silver Wolf or any
-  character / model rights).
-- [ ] Final report: fixes by priority, each failure + its regression,
-  commands and results, the working companion flow, blockers, next 3 steps.
+- [x] P1 verification: committed (321815f), `npm run test:pack` passed with
+  the packaged Electron 45 app launching, pushed for CI.
+- [x] P2.5 stale motion loads, P2.6 second launch, P2.7 speech lifecycle,
+  P2.8 favorite key, P3 minimal companion, P4 fixtures / honest docs /
+  licensing (see the 2026-12-03 P2–P4 log).
+- [ ] **Commit P2–P4**, then `npm run test:pack` (blocked until the new
+  `electron/companion-*.cjs`, `credential-store.cjs`, `key-*` files are
+  tracked) and let CI run the new Electron companion test on Linux.
+- [ ] **First live provider check** (see *Known issues*): one real Ollama
+  model, then one Anthropic call with the user's own key.
+- [ ] Menu fields for the Ollama address / model names; a "what she sends"
+  preview next to the consent switch.
 
 **Direction:** an interactive companion agent — see
 [AGENT_DESIGN.md](AGENT_DESIGN.md) for the plan and phases.
@@ -111,8 +110,10 @@ polish or style cleanup this round; keep `contextIsolation`, `sandbox` on and
 - [ ] **Agent Phase 1 — follow-ups:** a "what she remembers" viewer inside
   the app (today: open `agent.json`); more `react()` rules (a hard drop, being
   woken, late nights) now that `bored` shows the pattern.
-- [ ] **Agent Phase 2 — LLM:** provider adapters in the main process, keys in
-  `safeStorage`, persona cards, intents as tool calls, budget caps.
+- [ ] **Agent Phase 2 — LLM (rest):** persona cards per character, intents
+  as tool calls, streamed speech, budget caps, more providers (OpenAI,
+  DeepSeek). The first slice (Anthropic + Ollama, keys, consent, lifecycle)
+  landed 2026-12-03.
 
 - [ ] **Unit tests** with `node:test` for the pure modules: move registry,
   `pose-kit`, `Library`, `sanitizeMoveMenu`, `SettingsStore`, `fitLine`.
@@ -147,6 +148,33 @@ standard.
 - Reduced-motion / low-power mode that also caps physics.
 
 ## Decisions
+
+- **2026-12-03 — Provider calls use plain `fetch`, not the Anthropic SDK.**
+  The packaged app ships no `node_modules` (packaging check: no
+  dependencies), Ollama needs raw HTTP anyway, and both are easy to point at
+  a fake server. Revisit if streaming or tool use makes the SDK worth
+  packaging.
+- **2026-12-03 — Default cloud model `claude-opus-5-5`, effort `low`.** The
+  user picks a cheaper model (`claude-haiku-5-5`) in `settings.json`; cost is
+  their decision. Ask the user before changing the default.
+- **2026-12-03 — Nothing leaves the machine without `cloudConsent`.** It is a
+  private setting the renderer can neither read nor write; only the menu's
+  dialog sets it. An Ollama server that is not on loopback counts as remote.
+- **2026-12-03 — No plaintext fallback for keys.** Without an OS credential
+  store (including Linux's `basic_text` backend) the key is refused with an
+  explicit message; Ollama keeps working.
+- **2026-12-03 — A new message cancels the reply in progress.** In the
+  renderer (turn counter + AbortController → `cancelCompanion`) and in the
+  main process (one request at a time), so a slow answer can never land
+  after a newer one.
+- **2026-12-03 — Reply lines are "held".** A line from a reply stays up for
+  its reading time and idle chatter cannot cover it; the next line waits
+  (backpressure) and memory records a line only once it is on screen.
+- **2026-12-03 — Fact keys are always the normalized form** (`favorite-food`);
+  minds write and read keys through `normalizeFactKey`.
+- **2026-12-03 — Only the latest motion load may fill an avatar slot.** The
+  guard lives in `MMDAvatar.loadMotion` (where the slot is written), not only
+  in the director, so any caller is protected; `clearMotion` cancels too.
 
 - **2026-12-03 — Packages hold git-tracked files only, and packaging fails
   if one needs an untracked file.** Including untracked files would ship
@@ -208,6 +236,70 @@ standard.
   Electron can require it; esbuild bundles it for the renderer).
 
 ## Log
+
+### 2026-12-03 (review-fix round, P1 commit, P2–P4)
+
+- **P1 closed:** committed as 321815f at the user's request; `npm run
+  test:pack` passed (leak checks and the packaged Electron 45 app launching
+  with a fresh profile); pushed to PR #1. CI run 47126800990 on 321815f
+  passed both jobs on Ubuntu (lint / unit / browser; Electron 45 under xvfb
+  with software GL).
+- **P2.5 stale motion loads:** an older, slower `.vmd` load finished last and
+  replaced the newer one in `MMDAvatar.motions` (the director ignored its
+  info but the avatar played it). `loadMotion` now keeps a per-slot request
+  number and disposes superseded loads (`isSuperseded` error);
+  `clearMotion` empties a slot and cancels; `setDance(null)` uses it.
+  Regression: `test/unit/motion-loads.test.mjs` (real `MMDAvatar`, synthetic
+  mesh and `.vmd`s served with delays; 4 of 5 failed before the fix).
+- **P2.6 second launch:** `handleSecondLaunch` showed a hidden window but left
+  the renderer paused, so `--chat` / `--say` / `--do` landed in a frozen page.
+  One `#reveal()` path now shows and un-pauses (also used by the chat and the
+  Show menu item). Regression: `test/unit/second-launch.test.mjs` (4 of 5
+  failed before).
+- **P2.7 speech lifecycle:** all lines of a reply were shown in one frame
+  (only the last was visible) yet all were recorded as said; idle chatter
+  could cover a reply; an older reply arriving late was used. Now: held
+  reply lines (`Bubble` `hold` / `isHolding` / `release`), the queue waits
+  for `canSay` and caps at 12, a new message interrupts the old reply, a turn
+  counter drops stale replies, memory records only lines `say` reports as
+  shown. Regression: `test/unit/speech-lifecycle.test.mjs` (real Agent, body
+  adapter and Bubble; 5 of 5 failed before).
+- **P2.8 favorite key:** the mind stored `favorite food`, memory normalized it
+  to `favorite-food`, and the bored remark looked for `favorite ` — so it
+  never came up. Regression through `handleMessage` → save → reload → bored
+  remark in `test/unit/agent.test.mjs` (failed before); the old unit test's
+  injected key was corrected.
+- **P3 companion (smallest useful slice):** `RemoteMind` (renderer) →
+  `pet:companion-ask` / `pet:companion-cancel` → `CompanionService` (main):
+  Anthropic Messages API and Ollama adapters, JSON replies turned into
+  intents, a 30 s timeout, one request at a time, cancellation from the
+  renderer, short error codes she explains in her own voice. Keys:
+  `CredentialStore` over `safeStorage`, refused without a real OS store;
+  `KeyWindow` (sandboxed, no page script). Consent: `cloudConsent` set only
+  from the menu dialog. Settings: `companionMind` (public), `ollamaUrl`,
+  `ollamaModel`, `anthropicModel`, `cloudConsent` (private, validated).
+  Tests (mocked providers only): `credential-store` (7), `companion-service`
+  (16), `remote-mind` (8, including the full flow through the real service
+  to the fake server), and `test/electron-companion.mjs` in the real app
+  against a fake Ollama (now part of `npm run test:electron`). Mutation check:
+  removing the consent guard fails 2 tests, storing keys unencrypted fails 4.
+- **P4:** `docs/FIXTURES.md` (every test asset and its provenance; the repo
+  and CI use only assets generated in code); README: *Licensing* section (MIT
+  covers the code only, not Silver Wolf, HoYoverse's or any character's
+  rights; the built-in stand-in is styled after Silver Wolf), softer claims
+  (no "any model", the aplaybox account described rather than vouched for,
+  Windows untested), the companion's real status. User-supplied Silver Wolf
+  support unchanged.
+- New support code: `test/support/synthetic-mmd.mjs`,
+  `test/support/fake-provider-server.mjs`.
+- **Checks (macOS arm64, Node 26, Electron 45.3.4):** `npm run lint` clean;
+  `npm run test:unit` 116/116; `npm test` passed; dance checks with
+  `PET_FIXTURES` (scratch copies of the four local MMD models) passed with
+  IRIS OUT (IK) and with Lunxian (baked; closest ankle gap 0.010 on the
+  Remielle 白 / 黑 models, reported, not enforced — known issue);
+  `PET_HIDDEN=1 npm run test:electron` passed (smoke + companion).
+  Not run: `npm run test:pack` (refuses while the new P3 files are
+  untracked), CI for P2–P4 (not pushed), any live provider.
 
 ### 2026-12-03 (review-fix round, P1 — in progress)
 

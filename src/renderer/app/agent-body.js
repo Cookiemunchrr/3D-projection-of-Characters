@@ -25,7 +25,10 @@ export function createAgentBody({ brain, speak, getCharacter }) {
     return {
         meanings: MEANINGS,
         canAct: () => brain.onGround && !BUSY_STATES.has(brain.state),
-        say: (text) => brain.say(text, { force: true }),
+        // reply lines are held: read in turn, never covered by idle chatter
+        say: (text) => brain.say(text, { force: true, hold: true }),
+        canSay: () => !brain.bubble.isHolding(),
+        interrupt: () => brain.bubble.release(),
         act(move) {
             brain.act(move);
             return brain.state === move ? brain.stateDuration : 0;

@@ -83,6 +83,15 @@ function registerIpc(controller) {
     handle('pet:agent-load', () => controller.agentStore.load());
 
     on('pet:agent-save', (data) => controller.agentStore.save(data));
+
+    // her language-model mind: the service checks the request, consent and keys
+    handle('pet:companion-ask', (request) => controller.companion.ask(request));
+
+    on('pet:companion-cancel', (requestId) => {
+        if (typeof requestId === 'string') {
+            controller.companion.cancel(requestId);
+        }
+    });
 }
 
 module.exports = { registerIpc, isCoordinate, isDroppableFile };
