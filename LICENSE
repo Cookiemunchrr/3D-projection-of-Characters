@@ -20,7 +20,12 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-This license covers the source code and the built-in stand-in model in this
-repository only. Silver Wolf and Honkai: Star Rail are the property of
-HoYoverse / miHoYo; third-party character models you load are governed by
-their own terms.
+Scope: this license covers the source code in this repository only (the
+code that builds the procedural stand-in model included). It grants no rights
+in any character, name, design, likeness, artwork, model, motion or music.
+Silver Wolf, Honkai: Star Rail and their names and designs are the property
+of HoYoverse / miHoYo; the built-in stand-in is styled after that character,
+and that resemblance is not licensed here. Other characters the software
+recognizes (such as Remielle) belong to their owners. Models, motions and
+music you load are governed by their creators' terms. See "Licensing" in
+README.md.

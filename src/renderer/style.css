@@ -6,7 +6,19 @@ html, body {
   background: transparent;
   user-select: none;
   -webkit-user-select: none;
-  font-family: "Segoe UI", "Hiragino Sans", "Noto Sans", system-ui, sans-serif;
+  /* rounded system faces first: friendlier at speech-bubble sizes */
+  font-family: ui-rounded, "SF Pro Rounded", "Hiragino Maru Gothic ProN", "PingFang SC",
+    "Microsoft YaHei UI", "Segoe UI", "Noto Sans", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* Colours of the current character (set from characters.js when a model loads). */
+:root {
+  --accent: #8b6bff;
+  --accent2: #5ce1ff;
+  --ink: #eef0ff;
+  --paper: 22, 18, 38;
 }
 
 /* Browser preview only: a fake desktop for the pet to walk on. */
@@ -45,75 +57,147 @@ body.web #pet {
   touch-action: none;
 }
 
+/* ---- speech bubble ------------------------------------------------------------ */
+
 #bubble {
   position: absolute;
   left: 50%;
   top: 4px;
-  transform: translateX(-50%) scale(0.6);
+  transform: translateX(-50%) translateY(6px) scale(0.86);
   transform-origin: 50% 100%;
-  max-width: 88%;
+  width: max-content;
+  max-width: min(88%, 272px);
   box-sizing: border-box;
-  padding: 7px 11px 8px;
-  border-radius: 10px;
-  background: rgba(22, 18, 38, 0.92);
-  border: 1.5px solid #7d5cff;
-  box-shadow: 0 0 0 1px rgba(92, 225, 255, 0.35), 0 4px 14px rgba(0, 0, 0, 0.35);
-  color: #eef0ff;
-  font-size: 12.5px;
-  line-height: 1.35;
+  padding: 8px 14px 9px;
+  border-radius: 16px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0) 48%),
+    rgba(var(--paper), 0.95);
+  border: 1px solid color-mix(in srgb, var(--accent) 64%, transparent);
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent),
+    0 8px 22px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: 0.005em;
   text-align: center;
+  text-wrap: balance;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
   pointer-events: none;
   opacity: 0;
-  transition: opacity 0.18s ease, transform 0.18s cubic-bezier(0.3, 1.6, 0.5, 1);
+  transition: opacity 0.16s ease, transform 0.28s cubic-bezier(0.22, 1.4, 0.36, 1);
 }
 #bubble.show {
   opacity: 1;
-  transform: translateX(-50%) scale(1);
+  transform: translateX(-50%) translateY(0) scale(1);
 }
+/* the tail: only the outer half of a rotated square, so it never doubles up
+   with the translucent body */
 #bubble::after {
   content: "";
   position: absolute;
   left: 50%;
-  bottom: -7px;
-  width: 10px;
-  height: 10px;
-  background: inherit;
-  border-right: 1.5px solid #7d5cff;
-  border-bottom: 1.5px solid #7d5cff;
+  bottom: -6.5px;
+  width: 12px;
+  height: 12px;
+  border-radius: 0 0 3px 0;
+  background: rgba(var(--paper), 0.95);
+  border-right: 1px solid color-mix(in srgb, var(--accent) 64%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 64%, transparent);
   transform: translateX(-50%) rotate(45deg);
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
 }
 #bubble .tag {
   display: inline-block;
-  margin-right: 5px;
-  padding: 0 4px;
-  border-radius: 3px;
-  background: linear-gradient(90deg, #ff5fd2, #7d5cff 55%, #5ce1ff);
-  color: #14101f;
+  margin-right: 7px;
+  padding: 1px 7px 1.5px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent2), var(--accent));
+  color: rgb(var(--paper));
   font-size: 9.5px;
   font-weight: 800;
-  letter-spacing: 0.04em;
-  vertical-align: 1px;
+  letter-spacing: 0.06em;
+  vertical-align: 1.5px;
 }
+
+/* ---- notices ------------------------------------------------------------------ */
 
 #toast, #drop-hint {
   position: absolute;
   left: 50%;
-  bottom: 8px;
+  bottom: 10px;
   transform: translateX(-50%);
-  max-width: 94%;
-  padding: 5px 9px;
-  border-radius: 7px;
-  background: rgba(16, 14, 26, 0.9);
-  color: #dfe3ff;
-  font-size: 11px;
-  line-height: 1.3;
+  width: max-content;
+  max-width: min(94%, 320px);
+  box-sizing: border-box;
+  padding: 7px 12px 8px;
+  border-radius: 12px;
+  background: rgba(var(--paper), 0.93);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32);
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.4;
   text-align: center;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
   pointer-events: none;
+  animation: notice-in 0.22s ease-out;
 }
-#toast.error { border: 1px solid #ff6b8b; color: #ffd3dc; }
+#toast.error {
+  border-color: rgba(255, 123, 152, 0.75);
+  box-shadow: 0 0 0 3px rgba(255, 123, 152, 0.14), 0 6px 18px rgba(0, 0, 0, 0.32);
+  color: #ffe6eb;
+}
 #drop-hint {
   bottom: 40%;
-  border: 1.5px dashed #5ce1ff;
-  font-size: 12px;
+  padding: 10px 16px;
+  border: 1.5px dashed var(--accent2);
+  font-size: 12.5px;
+}
+@keyframes notice-in {
+  from { opacity: 0; transform: translateX(-50%) translateY(6px); }
+  to { opacity: 1; transform: translateX(-50%) translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #bubble { transition: opacity 0.16s ease; transform: translateX(-50%); }
+  #toast, #drop-hint { animation: none; }
+}
+
+/* ---- chat input --------------------------------------------------------------- */
+
+#chat {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  width: min(92%, 300px);
+  margin: 0;
+  animation: notice-in 0.22s ease-out;
+}
+#chat[hidden] {
+  display: none;
+}
+#chat-input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 7px 12px 8px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 64%, transparent);
+  background: rgba(var(--paper), 0.95);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent), 0 6px 18px rgba(0, 0, 0, 0.32);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+#chat-input::placeholder {
+  color: color-mix(in srgb, var(--ink) 55%, transparent);
 }

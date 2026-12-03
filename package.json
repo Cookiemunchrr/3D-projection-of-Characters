@@ -1,23 +1,39 @@
 {
   "name": "silver-wolf-desktop-pet",
   "version": "0.1.0",
-  "description": "A 3D desktop pet (Silver Wolf LV.999 themed) with swappable PMX / VRM / GLB models",
+  "description": "A 3D desktop pet with swappable PMX / VRM / GLB models, procedural moves and .vmd dances",
   "main": "electron/main.cjs",
+  "type": "module",
   "private": true,
   "license": "MIT",
   "scripts": {
+    "postinstall": "node scripts/ensure-electron.mjs",
     "build": "node scripts/build.mjs",
-    "start": "node scripts/build.mjs && electron .",
+    "start": "node scripts/ensure-electron.mjs && node scripts/build.mjs && electron .",
     "web": "node scripts/build.mjs --serve",
     "test": "node scripts/build.mjs && node test/smoke.mjs",
-    "pack": "node scripts/build.mjs && electron-packager . SilverWolfPet --out release --overwrite --icon assets/icon --ignore=\"^/(test|release|scripts|src|docs|\\.github)($|/)\" --ignore=\"^/models/(?!README)\"",
-    "test:electron": "node scripts/build.mjs && node test/electron-smoke.mjs"
+    "pack": "node scripts/build.mjs && node scripts/pack.mjs",
+    "test:pack": "node scripts/build.mjs && node test/pack-check.mjs",
+    "test:electron": "node scripts/ensure-electron.mjs && node scripts/build.mjs && node test/electron-smoke.mjs && node test/electron-companion.mjs && node test/electron-egress.mjs",
+    "lint": "eslint .",
+    "lint:fix": "eslint --fix .",
+    "check": "npm run lint && npm run test:unit && npm test",
+    "test:unit": "node --test \"test/unit/*.test.mjs\""
   },
   "devDependencies": {
+    "@electron/asar": "^4.3.2",
     "@electron/packager": "^20.3.0",
     "@pixiv/three-vrm": "^3.4.4",
-    "electron": "^33.4.11",
+    "@stylistic/eslint-plugin": "^6.0.1",
+    "electron": "45.3.4",
     "esbuild": "^0.25.0",
+    "eslint": "^9.39.5",
+    "eslint-plugin-jsdoc": "^65.6.1",
+    "globals": "^17.14.0",
+    "playwright": "^1.65.1",
     "three": "0.171.0"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

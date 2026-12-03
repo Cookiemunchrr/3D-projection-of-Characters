@@ -1,0 +1,114 @@
+# Lint, unit tests, the browser smoke test and the Electron smoke test.
+# Mirrors `npm run check` + `npm run test:electron` (see AGENTS.md). No model
+# or motion fixtures are used: they are the user's local, git-ignored files,
+# and the dance checks only run when PET_FIXTURES is set.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - claude/nice-noether-jo5m34
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: 22
+  FORCE_COLOR: 1
+
+jobs:
+  check:
+    name: Lint, unit and browser tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # this job never starts Electron; scripts/ensure-electron.mjs honors it too
+      ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm run test:unit
+
+      - name: Find the Playwright version
+        id: playwright
+        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright's Chromium
+        id: playwright-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-chromium
+
+      - name: Install Chromium and its system libraries
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+
+      - name: Install Chromium's system libraries (browser restored from cache)
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+
+      - name: Browser smoke test
+        run: npm test
+
+  electron:
+    # Kept as its own job: it needs Electron, a virtual X display and software
+    # GL, and a failure here should not hide the results of the faster checks.
+    name: Electron smoke test (xvfb)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Cache Electron's download
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/electron
+          key: electron-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: electron-${{ runner.os }}-
+
+      # postinstall (scripts/ensure-electron.mjs) checks the Electron binary
+      # was unpacked and repairs it if not
+      - name: Install
+        run: npm ci
+
+      # Electron's own Chromium (not Playwright's) drives this test. It needs
+      # GTK 3, which Playwright's headless-Chromium dependency list leaves out,
+      # so the libraries are listed here (Ubuntu 24.04 package names).
+      - name: Install Electron's system libraries and xvfb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb libgtk-3-0t64 libnss3 libgbm1 libasound2t64 \
+            libxss1 libxtst6 libnotify4 libsecret-1-0
+
+      # No PET_HIDDEN: the xvfb display is invisible anyway, and on X11 a
+      # never-shown window does not move, which fails the walking check.
+      - name: Electron smoke test
+        env:
+          PET_SOFTWARE_GL: 1
+        run: xvfb-run -a --server-args="-screen 0 1920x1080x24" npm run test:electron
