@@ -90,7 +90,38 @@ move needs no change in `electron/`.
 | main → renderer | `pet:command` | `{type: 'model' \| 'motion' \| 'idle-motions' \| 'settings' \| 'action' \| 'reset-position' \| 'pause' \| 'chat' (`toggle: true` from the global shortcut) \| 'agent-reset'}` |
 
 Files reach the renderer only through `pet://` URLs; the protocol serves the
-bundled renderer and files inside folders the library has handed out.
+bundled renderer and files inside folders the library has handed out. Paths
+that could reach the network or a device on Windows (UNC `//server/share`,
+`//?/`, `//./`, alternate data streams, `CON` / `NUL` …) are refused before
+they are resolved or touched on disk (`isUnsafeRequestPath`).
+
+## Trust boundaries
+
+- **No network from any page.** The pet page's CSP blocks fetch, XHR,
+  WebSocket and the like, but not WebRTC. `electron/network-guard.cjs` closes
+  the whole default session before any window loads: WebRTC may not use
+  non-proxied UDP (`setWebRTCIPHandlingPolicy`), every proxied connection
+  (HTTP, WebSocket, WebRTC's TCP) goes to a loopback proxy owned by the main
+  process that closes it, loopback included (`<-loopback>`), http(s)/ws(s)
+  requests are cancelled in `webRequest`, and permission requests are
+  refused. Each layer was shown to be needed: without the WebRTC policy STUN
+  and ICE checks leave over UDP, without the proxy TURN and ICE-TCP leave
+  over TCP. `test/electron-egress.mjs` counts what reaches loopback UDP / TCP
+  listeners from the pet page and from a CSP-less page in the same session.
+  The main process's own requests (Node's `fetch`) are not affected.
+- **Chats leave only by consent per destination.** `companion-consent.cjs`
+  holds the policy: each provider describes its `destination` (provider and
+  address), `endpoint` (loopback or network) and `inference` (`remote` or
+  `unverified`); no provider counts as local inference, so every destination
+  needs an agreement stored in the private `remoteConsents` setting.
+- **Privacy commands never reach a mind.** `agent/privacy-commands.js`
+  recognizes "forget everything"; the agent carries it out itself, and
+  `PetController.forgetEverything` cancels the companion service directly.
+- **Untrusted files are bounded before parsing.** `.vmd` files are read with a
+  size limit and checked (`avatars/mmd/vmd-check.js`: counts against the file
+  size, a 20-minute length limit, finite numbers) before three parses them;
+  measuring a motion uses at most 3000 samples. Provider replies are read
+  only up to 256 KB and must be a JSON object of the expected shape.
 
 ## MMD motion playback and blending
 

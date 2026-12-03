@@ -5,6 +5,7 @@
 const {
     COMPANION_MINDS, DEFAULT_SETTINGS, FRAME_RATES, PRIVATE_SETTING_KEYS, SIZES,
 } = require('../shared/pet-config.cjs');
+const { isConsentList } = require('./companion-consent.cjs');
 const { readJsonFile, writeJsonFile } = require('./json-file.cjs');
 
 const SAVE_DELAY_MS = 1000;
@@ -60,6 +61,7 @@ const VALIDATORS = Object.freeze({
     ollamaUrl: isHttpUrl,
     ollamaModel: (value) => typeof value === 'string' && MODEL_NAME_PATTERN.test(value),
     anthropicModel: (value) => typeof value === 'string' && MODEL_NAME_PATTERN.test(value),
+    remoteConsents: isConsentList,
 });
 
 /**
@@ -100,7 +102,8 @@ class SettingsStore {
         }
         const values = {};
         for (const [key, fallback] of Object.entries(DEFAULT_SETTINGS)) {
-            values[key] = isValidSetting(key, stored[key]) ? stored[key] : fallback;
+            const value = isValidSetting(key, stored[key]) ? stored[key] : fallback;
+            values[key] = Array.isArray(value) ? [...value] : value; // never share the defaults' arrays
         }
         if (values.position) {
             values.position = { x: Math.round(values.position.x), y: Math.round(values.position.y) };

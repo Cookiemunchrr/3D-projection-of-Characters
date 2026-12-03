@@ -74,7 +74,10 @@ function createPet() {
     const speak = (situation) => situation;
     const body = createAgentBody({ brain, speak, getCharacter: () => ({ moves: [] }) });
     const mind = createDeferredMind();
-    const store = { load: async () => null, save: () => {} };
+    const store = { saved: null, load: async () => null };
+    store.save = (data) => {
+        store.saved = JSON.parse(JSON.stringify(data));
+    };
     const agent = new Agent({ body, store, speak, mind, now: () => clock.time, random: () => 0 });
     const advance = (ms) => {
         clock.time += ms;
@@ -83,7 +86,7 @@ function createPet() {
     };
     const said = () => agent.memory.listRecentEpisodes(50).filter((episode) => episode.kind === 'said')
             .map((episode) => episode.text);
-    return { agent, bubble, brain, element, mind, advance, said };
+    return { agent, bubble, brain, body, element, mind, store, advance, said };
 }
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
@@ -138,6 +141,62 @@ describe('speech lifecycle', () => {
         pet.advance(16);
         pet.brain.say('Walking somewhere!'); // an idle remark from the brain
         assert.equal(pet.element.textContent, 'Hello you.');
+    });
+
+    it('linesShownAfterTheFirstSave_areSavedToo', async () => {
+        const pet = createPet();
+        const replied = pet.agent.handleMessage('tell me two things');
+        pet.mind.pending[0]([{ type: 'say', text: 'First thing.' }, { type: 'say', text: 'Second thing.' }]);
+        await replied;
+        pet.advance(16);
+        pet.advance(2500); // the first save has run by now
+        const savedText = () => JSON.stringify(pet.store.saved);
+        assert.ok(savedText().includes('First thing.'));
+        assert.ok(!savedText().includes('Second thing.'), 'not on screen yet');
+        pet.advance(LONG_ENOUGH_MS); // the second line comes up
+        pet.advance(2500);
+        assert.ok(savedText().includes('Second thing.'), 'a line shown later is saved without another event');
+    });
+
+    it('slowReply_thinkingLineIsTakenDownWhenTheReplyArrives', async () => {
+        const pet = createPet();
+        const replied = pet.agent.handleMessage('think hard');
+        pet.advance(400);
+        assert.equal(pet.element.textContent, 'chatThinking');
+        pet.mind.pending[0]([{ type: 'express', meaning: 'happy' }]); // a reply with nothing to say
+        await replied;
+        pet.advance(300); // past the fade-out
+        assert.equal(pet.element.hidden, true, 'no "thinking…" left on screen for 15 seconds');
+    });
+
+    it('cancelledWithNoReplacement_thinkingLineIsTakenDown', async () => {
+        const pet = createPet();
+        const replied = pet.agent.handleMessage('think hard');
+        pet.advance(400);
+        assert.equal(pet.element.textContent, 'chatThinking');
+        pet.mind.pending[0](Promise.reject(Object.assign(new Error('cancelled'), { isCancelled: true })));
+        assert.deepEqual(await replied, []);
+        pet.advance(300);
+        assert.equal(pet.element.hidden, true);
+    });
+
+    it('forgetWhileThinking_thinkingLineIsTakenDown', async () => {
+        const pet = createPet();
+        const replied = pet.agent.handleMessage('think hard');
+        pet.advance(400);
+        pet.agent.reset();
+        pet.advance(300);
+        assert.equal(pet.element.hidden, true);
+        pet.mind.pending[0]([{ type: 'say', text: 'Too late.' }]);
+        assert.deepEqual(await replied, []);
+    });
+
+    it('thinkingOver_doesNotTakeDownAReplyLine', async () => {
+        const pet = createPet();
+        pet.brain.say('A reply line.', { force: true, hold: true });
+        pet.body.showThinking(false);
+        assert.equal(pet.element.textContent, 'A reply line.');
+        assert.equal(pet.bubble.isHolding(), true);
     });
 
     it('forget_whileLineWaits_lineNeverShownOrSaid', async () => {

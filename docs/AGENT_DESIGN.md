@@ -24,12 +24,17 @@ plans.
 ## Principles
 
 - **Local first, private by default.** Memory, mood and perception stay on the
-  user's machine. Anything sent to a provider is visible and switchable, and
-  never sent without a key the user entered.
+  user's machine. Nothing is sent to a provider until the user agrees to that
+  destination (provider and address) by name; a key is needed where the
+  provider takes one. Endpoint locality is not inference locality: a model
+  server on loopback may still forward chats, so no provider is treated as
+  local inference (`electron/companion-consent.cjs`).
 - **Two speeds of mind.** The 60 fps fast mind (today's brain) never waits on
   the network. The slow mind runs asynchronously and can take seconds.
-- **Cheap by default.** Most of what she does needs no model call. Calls are
-  rate-limited and budgeted.
+- **Cheap by default.** Most of what she does needs no model call. Calls that
+  are made are capped: 6 a minute and 200 a day (in memory, reset when the app
+  restarts), one at a time, replies at most 2048 tokens and 256 KB. There is
+  no money-based budget (the app does not know prices).
 - **Extensible through registries**, like moves and characters today:
   providers, tools, perception sources and personas are all plugins.
 
@@ -109,10 +114,14 @@ Phase 0 is partly done (meaning tags on every move). Phase 2 has its smallest
 useful slice (2026-12-03): `RemoteMind` in the renderer, `CompanionService` in
 the main process with Anthropic (Messages API) and Ollama adapters, one request
 at a time with cancel / timeout / stale-reply protection, keys in `safeStorage`
-(refused when no OS store), and an opt-in before chats leave the machine.
-Replies are a JSON object (`say`, `express`, `act`, `remember`) rather than
-tool calls; no streaming, persona cards or budget caps yet; verified against a
-fake provider only. See [PROGRESS.md](PROGRESS.md).
+(refused when no OS store), and consent per destination before any chat is
+sent. Request caps (per minute and per day), bounded reply bodies, and
+privacy commands ("forget everything") handled by the agent before any mind
+sees them were added in the second review round. Replies are a JSON object
+(`say`, `express`, `act`, `remember`) rather than tool calls; remembered
+facts carry their source and go to the model as a delimited data block. No
+streaming or persona cards yet; verified against a fake provider only. See
+[PROGRESS.md](PROGRESS.md).
 
 ## Phases
 
@@ -126,7 +135,16 @@ fake provider only. See [PROGRESS.md](PROGRESS.md).
 
 ## Security and privacy
 
-- Provider calls run in the main process. The renderer never sees API keys.
+- Provider calls run in the main process. The renderer never sees API keys
+  and cannot reach the network (CSP plus a session-wide guard that also
+  closes WebRTC: `electron/network-guard.cjs`, checked by
+  `test/electron-egress.mjs`).
+- Privacy commands typed in chat are carried out by the agent itself
+  (`agent/privacy-commands.js`), never sent to a mind or provider.
+- Memory goes to a model as data, not instructions: a `<pet_memory>` block of
+  JSON lines with each fact's source. The structure cannot be broken by a
+  fact; the model can still be influenced by what a fact says, so notes the
+  model wrote itself are marked as such.
 - Memory and transcripts are plain local files the user can open, edit and
   delete from the menu. Nothing is uploaded except the prompt of a call the
   user enabled.

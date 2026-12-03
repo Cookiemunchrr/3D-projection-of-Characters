@@ -100,6 +100,10 @@ try {
     }
     const pack = spawnSync(process.execPath, [join(root, 'scripts/pack.mjs'), '--out', out], { stdio: 'inherit' });
     check(pack.status === 0, 'scripts/pack.mjs packages the app');
+    if (pack.status !== 0) {
+        // nothing was packaged, so there is nothing to inspect (pack.mjs has printed why)
+        throw new Error('stopped: there is no packaged app to check');
+    }
 
     const { resourcesDir, executable } = await findPackagedApp(out);
     const appDir = openAppFiles(resourcesDir, unpacked);

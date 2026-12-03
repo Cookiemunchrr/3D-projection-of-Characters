@@ -15,7 +15,10 @@ to their creators and are never committed, uploaded or used in CI.
 | Fake language-model server | `test/support/fake-provider-server.mjs` | Local HTTP server that imitates the shape of the Anthropic Messages API and Ollama's `/api/chat`; replies are written by the tests. No real provider, account or key. |
 | pet:// protocol fixtures | `test/electron-smoke.mjs` (`plantProtocolFixtures`) | Tiny text files with image extensions (`TEXTURE-BODY`, …) and a sentinel outside the allowed folder, written into a temporary profile and deleted afterwards. |
 | Packaging sentinels | `test/pack-check.mjs` | Harmless marker files planted in temporary copies of `models/`, `motions/`, `.claude/`, `.env` and `electron/` to prove packaging leaves them out. |
-| Fake API key | `test/unit/credential-store.test.mjs`, `test/unit/companion-service.test.mjs` | The string `sk-test-SENTINEL-not-a-real-key-…`; never valid anywhere. `safeStorage` is faked, so no keychain or keyring is touched. |
+| Fake API key | `test/unit/credential-store.test.mjs`, `test/unit/companion-service.test.mjs`, `test/unit/controller-privacy.test.mjs` | The string `sk-test-SENTINEL-not-a-real-key-…`; never valid anywhere. `safeStorage` is faked, so no keychain or keyring is touched. |
+| Hostile `.vmd` files | `test/unit/vmd-limits.test.mjs` | The synthetic motion with bytes changed in place (a key at frame 900000, a huge key count, NaN / infinite numbers, truncation, a wrong header) and an endless download from a local server. Original, MIT. |
+| Loopback egress listeners | `test/electron-egress.mjs` | A UDP and a TCP socket on 127.0.0.1 that count what arrives; the pages aim every network API (WebRTC STUN / TURN / ICE included) at them. Nothing leaves the machine. |
+| Fake dialogs, fake `Audio` | `test/unit/controller-privacy.test.mjs`, `test/unit/motion-audio.test.mjs` | Stand-ins that record what they are asked; no dialog is shown and no sound is played. |
 
 ## Local only (never committed, never in CI)
 

@@ -174,6 +174,16 @@ try {
     await page.waitForFunction(() => window.__pet.brain.state === 'game', null, { timeout: 5000 });
     check(true, 'menu action reaches the pet (game)');
 
+    // hiding pauses the page; the dance music must be told at once (the frame loop stops)
+    const sendPause = (paused) => app.evaluate((_electron, value) => {
+        globalThis.findPet().webContents.send('pet:command', { type: 'pause', paused: value });
+    }, paused);
+    await sendPause(true);
+    await page.waitForFunction(() => window.__pet.app.motions.isSuspended, null, { timeout: 5000 });
+    await sendPause(false);
+    await page.waitForFunction(() => !window.__pet.app.motions.isSuspended, null, { timeout: 5000 });
+    check(true, 'pausing the page (hide) suspends the dance music, and un-pausing resumes it');
+
     // the chat box's global shortcut (another app — e.g. a running pet — may hold it)
     const isShortcutRegistered = await app.evaluate(({ globalShortcut }) => {
         return globalShortcut.isRegistered('CommandOrControl+Alt+Shift+T');
@@ -204,9 +214,6 @@ try {
 
     // IPC: only the pet's own page may talk to the main process, and only with sane values
     const boundsOf = () => app.evaluate(() => globalThis.findPet().getBounds());
-    const sendPause = (paused) => app.evaluate((_electron, value) => {
-        globalThis.findPet().webContents.send('pet:command', { type: 'pause', paused: value });
-    }, paused);
     await sendPause(true); // she stands still, so any movement now came through IPC
     await page.waitForTimeout(300);
     const boundsBefore = await boundsOf();

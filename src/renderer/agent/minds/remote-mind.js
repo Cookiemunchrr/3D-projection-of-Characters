@@ -12,6 +12,7 @@ const TROUBLE_LINES = Object.freeze({
     'unreachable': 'chatMindUnreachable',
     'unavailable': 'chatMindUnreachable',
     'rate-limit': 'chatMindBusy',
+    'budget': 'chatMindBusy', // the app's own request cap (companion-service.cjs)
     'auth': 'chatMindKey',
     'no-key': 'chatMindKey',
     'no-store': 'chatMindKey',
@@ -54,6 +55,11 @@ export class RemoteMind extends Mind {
     /** {@inheritDoc} */
     get name() {
         return 'remote';
+    }
+
+    /** {@inheritDoc} */
+    get factSource() {
+        return 'model';
     }
 
     /** {@inheritDoc} */

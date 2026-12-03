@@ -359,6 +359,12 @@ export class PetApp {
                 break;
             case 'pause':
                 this.#isPaused = Boolean(command.paused);
+                // the frame loop stops while hidden, so the music has to be told now
+                if (this.#isPaused) {
+                    this.motions.suspend();
+                } else {
+                    this.motions.resume();
+                }
                 break;
             default:
                 console.warn('[pet] unknown command', command.type);

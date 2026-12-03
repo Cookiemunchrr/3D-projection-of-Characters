@@ -26,11 +26,12 @@ function readJsonFile(file, maxBytes) {
 
 /**
  * Writes `data` to `file` as JSON, atomically. Never throws: values that cannot
- * be written (cycles, BigInts) or a failing disk are reported and skipped.
+ * be written (cycles, BigInts), a failing disk and a temporary file that cannot
+ * be cleaned up are reported and skipped; the previous file is left as it was.
  *
  * @param {string} file Path.
  * @param {unknown} data Value to write.
- * @param {number} maxBytes Largest text written.
+ * @param {number} maxBytes Largest file written, in UTF-8 bytes (the same measure readJsonFile uses).
  * @return {boolean} Whether the file was written.
  */
 function writeJsonFile(file, data, maxBytes) {
@@ -41,7 +42,8 @@ function writeJsonFile(file, data, maxBytes) {
         console.warn(`[pet] could not serialize ${path.basename(file)}:`, error.message);
         return false;
     }
-    if (typeof text !== 'string' || text.length > maxBytes) {
+    // bytes, not characters: "é" or "狼" take two or three bytes on disk, and readJsonFile counts bytes
+    if (typeof text !== 'string' || Buffer.byteLength(text, 'utf8') > maxBytes) {
         console.warn(`[pet] ${path.basename(file)} would be empty or too large; not written`);
         return false;
     }
@@ -53,8 +55,17 @@ function writeJsonFile(file, data, maxBytes) {
         return true;
     } catch (error) {
         console.warn(`[pet] could not save ${path.basename(file)}:`, error.message);
-        fs.rmSync(temporary, { force: true });
+        removeQuietly(temporary);
         return false;
+    }
+}
+
+function removeQuietly(file) {
+    try {
+        fs.rmSync(file, { force: true });
+    } catch (error) {
+        // a stray temporary file is harmless (it is overwritten next time); the save already failed
+        console.warn(`[pet] could not remove ${path.basename(file)}:`, error.message);
     }
 }
 

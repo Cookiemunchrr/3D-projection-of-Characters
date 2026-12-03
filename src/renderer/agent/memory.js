@@ -4,6 +4,8 @@
 import petConfig from '../../../shared/pet-config.cjs';
 
 const LIMITS = petConfig.MEMORY_LIMITS;
+const FACT_SOURCES = petConfig.FACT_SOURCES;
+const sourceOf = (value) => (FACT_SOURCES.includes(value) ? value : 'unknown');
 const { episodes: MAX_EPISODES, facts: MAX_FACTS, textLength: MAX_TEXT_LENGTH, keyLength: MAX_KEY_LENGTH } = LIMITS;
 
 /**
@@ -54,7 +56,8 @@ export class MemoryStore {
         if (saved.facts && typeof saved.facts === 'object' && !Array.isArray(saved.facts)) {
             for (const [key, fact] of Object.entries(saved.facts).slice(0, MAX_FACTS)) {
                 if (fact && normalizeFactKey(key)) {
-                    this.#facts.set(normalizeFactKey(key), { value: cleanText(fact.value), at: Number(fact.at) || 0 });
+                    this.#facts.set(normalizeFactKey(key), { value: cleanText(fact.value), at: Number(fact.at) || 0,
+                        source: sourceOf(fact.source) });
                 }
             }
         }
@@ -91,14 +94,15 @@ export class MemoryStore {
      * @param {string} key What it is about ("name", "favorite-game" …).
      * @param {string} value The fact.
      * @param {number} at When it was learned (ms).
+     * @param {string} [source] Who wrote it down: a key of FACT_SOURCES ('unknown' when left out).
      * @return {boolean} False when the key is empty or the store is full of other facts.
      */
-    setFact(key, value, at) {
+    setFact(key, value, at, source = 'unknown') {
         const normalized = normalizeFactKey(key);
         if (!normalized || (!this.#facts.has(normalized) && this.#facts.size >= MAX_FACTS)) {
             return false;
         }
-        this.#facts.set(normalized, { value: cleanText(value), at });
+        this.#facts.set(normalized, { value: cleanText(value), at, source: sourceOf(source) });
         return true;
     }
 
@@ -126,7 +130,7 @@ export class MemoryStore {
     /**
      * Returns every fact, oldest first.
      *
-     * @return {{key: string, value: string, at: number}[]} The facts.
+     * @return {{key: string, value: string, at: number, source: string}[]} The facts.
      */
     listFacts() {
         return [...this.#facts].map(([key, fact]) => ({ key, ...fact })).sort((a, b) => a.at - b.at);

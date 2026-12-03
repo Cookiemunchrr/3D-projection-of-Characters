@@ -6,7 +6,8 @@
 /**
  * @typedef {object} MindContext
  * @property {{mood: string, energy: string, boredom: string, affinity: string}} feelings Inner state in words.
- * @property {{key: string, value: string, at: number}[]} facts What she knows about the user.
+ * @property {{key: string, value: string, at: number, source: string}[]} facts What she knows about the user,
+ *         and who wrote each fact down (see FACT_SOURCES).
  * @property {{kind: string, text: string, at: number}[]} recent Recent episodes, oldest first.
  * @property {{name: string}} character Who she is ('' for the neutral character).
  * @property {string[]} moves State moves she can do.
@@ -42,6 +43,11 @@ export class Mind {
     /** Short id shown in diagnostics ('scripted', 'claude', …). */
     get name() {
         return 'base';
+    }
+
+    /** Who the facts this mind asks her to remember come from (a key of FACT_SOURCES). */
+    get factSource() {
+        return 'unknown';
     }
 
     /**

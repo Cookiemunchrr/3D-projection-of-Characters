@@ -7,6 +7,7 @@ import { InnerState } from './inner-state.js';
 import { IntentQueue, validateIntent } from './intents.js';
 import { MemoryStore } from './memory.js';
 import { ScriptedMind } from './minds/scripted-mind.js';
+import { isForgetEverythingRequest } from './privacy-commands.js';
 import petConfig from '../../../shared/pet-config.cjs';
 
 const SAVE_DELAY_MS = 2000;
@@ -110,7 +111,8 @@ export class Agent {
 
     /**
      * Handles a message from the user: interrupts what is left of her last
-     * reply, asks the mind and queues its intents.
+     * reply, asks the mind and queues its intents. A request to forget
+     * everything is carried out here, before any mind sees it.
      *
      * @param {string} text What the user typed.
      * @return {Promise<object[]>} The intents that were accepted (none when a newer message came first).
@@ -124,20 +126,24 @@ export class Agent {
         this.#cancelReply(); // the user has moved on: the old reply, and what is left of it, would be out of place
         this.#queue.clear();
         this.#body.interrupt();
+        if (isForgetEverythingRequest(message)) {
+            return this.#forgetOnRequest();
+        }
         const controller = new AbortController();
         this.#replyController = controller;
         this.bus.emit(AGENT_EVENTS.USER_MESSAGE, { text: message });
         const generation = this.#generation;
+        const mind = this.mind; // the mind may be swapped while it thinks; its facts are still its own
         clearTimeout(this.#thinkingTimer); // an older message no longer gets a thinking look of its own
         this.#thinkingTimer = setTimeout(() => this.#setThinking(true), THINKING_DELAY_MS);
         let intents = [];
         try {
-            intents = await this.mind.respond(message, this.buildContext(), { signal: controller.signal });
+            intents = await mind.respond(message, this.buildContext(), { signal: controller.signal });
         } catch (error) {
             if (error && error.isCancelled) {
                 intents = [];
             } else {
-                console.error(`[pet] the ${this.mind.name} mind failed:`, error);
+                console.error(`[pet] the ${mind.name} mind failed:`, error);
                 intents = [{ type: 'express', meaning: 'unsure' }, { type: 'say', text: this.#speak('chatUnknown') }];
             }
         } finally {
@@ -152,7 +158,7 @@ export class Agent {
         if (turn !== this.#turn || controller.signal.aborted) {
             return [];
         }
-        return this.#accept(intents, generation);
+        return this.#accept(intents, generation, mind.factSource);
     }
 
     /**
@@ -187,7 +193,9 @@ export class Agent {
         }
         for (const intent of this.#queue.update()) {
             if (intent.type === 'say') {
+                // a line is remembered once it is on screen, which may be long after the reply arrived
                 this.memory.recordEpisode({ kind: 'said', text: intent.text, at: this.#now() });
+                this.#saveSoon();
             }
         }
     }
@@ -269,6 +277,19 @@ export class Agent {
         this.#body.hush();
     }
 
+    // "Forget everything" typed in chat: no mind, no provider and no memory of
+    // the request itself; the save is replaced at once and she says so herself.
+    #forgetOnRequest() {
+        this.#forgetEverything();
+        this.flush();
+        const acknowledgement = [
+            { type: 'express', meaning: 'unsure' },
+            { type: 'say', text: this.#speak('chatForgot') },
+        ].map((intent) => validateIntent(intent, this.#body)).filter(Boolean);
+        this.#queue.push(acknowledgement);
+        return acknowledgement;
+    }
+
     #handleEvent(event) {
         this.state.applyEvent(event);
         if (ATTENTION_EVENTS.has(event.type)) {
@@ -281,14 +302,15 @@ export class Agent {
             this.memory.recordEpisode({ kind: event.type, at: event.at });
         }
         if (event.type !== AGENT_EVENTS.USER_MESSAGE) {
-            this.#accept(this.mind.react(event, this.buildContext()) || []);
+            this.#accept(this.mind.react(event, this.buildContext()) || [], this.#generation, this.mind.factSource);
         }
         this.#saveSoon();
     }
 
     // Checks a mind's intents, applies memory ones and queues the rest. Intents
-    // from before a "forget everything" (an older generation) are dropped.
-    #accept(intents, generation = this.#generation) {
+    // from before a "forget everything" (an older generation) are dropped. Facts
+    // are stored with who wrote them (`source`, see FACT_SOURCES).
+    #accept(intents, generation = this.#generation, source = 'unknown') {
         if (generation !== this.#generation) {
             return [];
         }
@@ -298,7 +320,7 @@ export class Agent {
         let hasForgottenAll = false;
         for (const intent of accepted) {
             if (intent.type === 'remember') {
-                this.memory.setFact(intent.key, intent.value, this.#now());
+                this.memory.setFact(intent.key, intent.value, this.#now(), source);
             } else if (intent.type === 'forget' && intent.key === '*') {
                 this.#forgetEverything(); // the rest of this reply ("all gone") is still said
                 hasForgottenAll = true;

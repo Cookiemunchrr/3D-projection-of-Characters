@@ -48,7 +48,7 @@ function buildModelItems(controller) {
 
 /**
  * Returns the "Her mind" submenu: who writes her replies, the API key and the
- * agreement to send chats off this computer.
+ * agreement to send chats to the chosen provider's address.
  *
  * @param {PetController} controller The app controller.
  * @return {object[]} Menu items.
@@ -56,6 +56,7 @@ function buildModelItems(controller) {
 function buildMindItems(controller) {
     const values = controller.settings.values;
     const hasKey = controller.credentials.hasKey('anthropic');
+    const destination = controller.companion.describeDestination();
     return [
         ...Object.entries(COMPANION_MINDS).map(([mind, label]) => ({
             label,
@@ -67,13 +68,13 @@ function buildMindItems(controller) {
         { label: hasKey ? 'Replace Anthropic API key…' : 'Set Anthropic API key…',
             click: () => controller.openKeyEntry() },
         { label: 'Remove Anthropic API key', enabled: hasKey, click: () => controller.removeKey() },
-        {
-            label: 'Allow sending chats off this computer',
+        ...(destination ? [{
+            label: `Allow sending chats to ${destination.url}`,
             type: 'checkbox',
-            checked: values.cloudConsent === true,
-            click: (item) => (item.checked ? controller.askCloudConsent().then(() => controller.refreshMenu())
-                : controller.revokeCloudConsent()),
-        },
+            checked: controller.hasCompanionConsent(),
+            click: (item) => (item.checked ? controller.askCompanionConsent().then(() => controller.refreshMenu())
+                : controller.revokeCompanionConsent()),
+        }] : []),
     ];
 }
 

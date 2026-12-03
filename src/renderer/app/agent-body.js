@@ -8,7 +8,8 @@ import { MEANINGS, findMovesByMeaning, isStateMove, listMoveNames } from '../mov
 const BUSY_STATES = new Set(['drag', 'fall', 'land', 'jump', 'dance', 'clip']);
 /** State moves a mind may not ask for by name. */
 const PRIVATE_MOVES = new Set(['clip', 'land']);
-const THINKING_BUBBLE_MS = 15000;
+const THINKING_BUBBLE_MS = 15000; // longest the thinking line stays up; it goes as soon as the wait is over
+const THINKING_KIND = 'thinking';
 
 /**
  * Returns the body adapter for the agent.
@@ -39,9 +40,12 @@ export function createAgentBody({ brain, speak, getCharacter }) {
         hush: () => brain.bubble.hide(),
         showThinking(isThinking) {
             if (!isThinking) {
+                // the wait is over (a reply, an error, a cancellation): take the line down unless
+                // something else has replaced it already
+                brain.bubble.hideIfShowing(THINKING_KIND);
                 return;
             }
-            brain.say(speak('chatThinking'), { force: true, ms: THINKING_BUBBLE_MS });
+            brain.say(speak('chatThinking'), { force: true, ms: THINKING_BUBBLE_MS, kind: THINKING_KIND });
             if (brain.onGround && !BUSY_STATES.has(brain.state) && brain.state !== 'sleep') {
                 brain.act('think');
             }

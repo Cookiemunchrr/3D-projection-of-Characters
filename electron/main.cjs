@@ -11,14 +11,16 @@
 //   companion-*.cjs     her language-model mind (providers, requests, consent)
 //   credential-store.cjs, key-window.cjs   API keys, encrypted by the OS
 //   ipc.cjs             messages from the renderer
+//   network-guard.cjs   keeps every page off the network (WebRTC included)
 const path = require('node:path');
-const { app, globalShortcut, safeStorage, screen } = require('electron');
+const { app, globalShortcut, safeStorage, screen, session } = require('electron');
 const { AgentStore } = require('./agent-store.cjs');
 const { CompanionService } = require('./companion-service.cjs');
 const { CredentialStore } = require('./credential-store.cjs');
 const { KeyWindow } = require('./key-window.cjs');
 const { registerIpc } = require('./ipc.cjs');
 const { Library } = require('./library.cjs');
+const { guardRendererNetwork } = require('./network-guard.cjs');
 const { PetController } = require('./pet-controller.cjs');
 const { PetWindow } = require('./pet-window.cjs');
 const { registerPetScheme, servePetProtocol } = require('./protocol.cjs');
@@ -109,7 +111,15 @@ if (!app.requestSingleInstanceLock()) {
             controller.handleSecondLaunch(argv);
         }
     });
-    app.whenReady().then(() => {
+    app.whenReady().then(async () => {
+        try {
+            await guardRendererNetwork({ app, session: session.defaultSession });
+        } catch (error) {
+            // without the guard the pages could reach the network: do not start
+            console.error(`[pet] could not close the renderer's network: ${error.message}`);
+            app.exit(1);
+            return;
+        }
         controller = startPet();
     });
     // tray app: closing the window must not quit on any platform

@@ -17,9 +17,14 @@
 //     rescaled to this model's leg length and the feet are kept on the floor.
 import * as THREE from 'three';
 import { CCDIKSolver } from 'three/examples/jsm/animation/CCDIKSolver.js';
+import { MMDParser } from 'three/examples/jsm/libs/mmdparser.module.js';
 import { MMDLoader } from 'three/examples/jsm/loaders/MMDLoader.js';
+import { VMD_LIMITS, checkVmd, readBoundedFile } from './vmd-check.js';
 
 const SAMPLE_STEP_SECONDS = 1 / 10; // for measuring a motion when it is loaded
+// Measuring runs on the page's thread, so its cost is capped whatever the file
+// says: past 5 minutes the samples spread out instead of growing in number.
+const MAX_MEASURE_SAMPLES = 3000;
 // Motions are keyed at 30 fps. Drawn at 60 fps or more with straight
 // interpolation, every joint's speed changes abruptly at each key — visible as
 // jitter, and worse for the hair physics hanging off those joints. Averaging
@@ -89,28 +94,35 @@ function fitLine(xs, ys, skip) {
 }
 
 /**
- * Loads a .vmd for `mesh`.
+ * Loads a .vmd for `mesh`. The file is untrusted: it is read with a size
+ * limit and checked (see vmd-check.js) before three parses it, and a load
+ * nobody wants any more stops before the parse and the measuring.
  *
  * @param {string} url Motion URL.
  * @param {THREE.SkinnedMesh} mesh The MMD mesh it will pose.
  * @param {{restPose: Float32Array, applyGrants: () => void, legs: MMDLegs | null}} rig The model's rest
  *         pose, its append-rotation solver and its leg chains.
+ * @param {{isWanted?: () => boolean, limits?: {maxBytes: number, maxSeconds: number}}} [options] Whether the
+ *         motion is still wanted (checked once the file is read), and the limits (VMD_LIMITS by default).
  * @return {Promise<MMDMotion>} The motion.
+ * @throws {Error} When the file cannot be read, is not a usable .vmd, or is no longer wanted (`isSuperseded`).
  */
-export function loadMMDMotion(url, mesh, rig) {
-    return new Promise((resolve, reject) => {
-        const onLoad = (clip) => {
-            try {
-                resolve(new MMDMotion(clip, mesh, rig));
-            } catch (error) {
-                reject(error);
-            }
-        };
-        const onError = (error) => {
-            reject(error instanceof Error ? error : new Error('could not read the motion file'));
-        };
-        new MMDLoader().loadAnimation(url, mesh, onLoad, undefined, onError);
-    });
+export async function loadMMDMotion(url, mesh, rig, { isWanted = () => true, limits = VMD_LIMITS } = {}) {
+    const buffer = await readBoundedFile(url, limits.maxBytes);
+    if (!isWanted()) {
+        const error = new Error('the motion is no longer wanted');
+        error.isSuperseded = true;
+        throw error;
+    }
+    checkVmd(buffer, limits);
+    let vmd;
+    try {
+        vmd = new MMDParser.Parser().parseVmd(buffer, true);
+    } catch (error) {
+        throw error instanceof Error ? error : new Error(`could not read the motion file: ${error}`);
+    }
+    const clip = new MMDLoader().animationBuilder.build(vmd, mesh);
+    return new MMDMotion(clip, mesh, rig);
 }
 
 /**
@@ -290,10 +302,18 @@ export class MMDMotion {
         const yaw = mesh.rotation.y;
         mesh.parent = null;
         mesh.rotation.y = 0;
-        const travel = []; // waist x, z
         const recordedHeights = []; // root height the motion asks for
         const neededHeights = []; // root height that puts this model's lowest foot on the floor
-        for (let time = 0; time <= this.duration; time += SAMPLE_STEP_SECONDS) {
+        const extent = { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity }; // waist travel
+        const addTravel = (x, z) => {
+            extent.minX = Math.min(extent.minX, x);
+            extent.maxX = Math.max(extent.maxX, x);
+            extent.minZ = Math.min(extent.minZ, z);
+            extent.maxZ = Math.max(extent.maxZ, z);
+        };
+        const step = Math.max(SAMPLE_STEP_SECONDS, this.duration / MAX_MEASURE_SAMPLES);
+        for (let sample = 0; sample * step <= this.duration; sample += 1) {
+            const time = sample * step;
             for (let i = 0; i < bones.length; i += 1) {
                 bones[i].position.fromArray(this.#restPose, i * FLOATS_PER_BONE);
                 bones[i].quaternion.fromArray(this.#restPose, i * FLOATS_PER_BONE + 3);
@@ -304,29 +324,26 @@ export class MMDMotion {
                 const shift = this.#computePivotShift();
                 const position = this.root.position;
                 const asked = position.y - this.#rootRest.y - shift.y;
-                travel.push([position.x - this.#rootRest.x - shift.x, position.z - this.#rootRest.z - shift.z]);
+                addTravel(position.x - this.#rootRest.x - shift.x, position.z - this.#rootRest.z - shift.z);
                 recordedHeights.push(asked);
                 neededHeights.push(asked - this.#findLowestContact());
             } else {
                 tracker.updateWorldMatrix(true, false);
-                travel.push([tracker.matrixWorld.elements[12], tracker.matrixWorld.elements[14]]);
+                addTravel(tracker.matrixWorld.elements[12], tracker.matrixWorld.elements[14]);
             }
         }
         mesh.parent = parent;
         mesh.rotation.y = yaw;
         this.#clearMorphs();
 
-        const xs = travel.map((point) => point[0]);
-        const zs = travel.map((point) => point[1]);
-        const minX = Math.min(...xs);
-        const maxX = Math.max(...xs);
+        const { minX, maxX, minZ, maxZ } = extent;
         if (!this.root) {
             this.reach = Math.max(Math.abs(minX), Math.abs(maxX));
             return;
         }
         this.#fitToLegs(recordedHeights, neededHeights);
         // the root is ours to move: play the motion around the middle of its floor area
-        this.#centre.set((minX + maxX) / 2, 0, (Math.min(...zs) + Math.max(...zs)) / 2);
+        this.#centre.set((minX + maxX) / 2, 0, (minZ + maxZ) / 2);
         this.reach = ((maxX - minX) / 2) * this.#strideScale;
     }
 

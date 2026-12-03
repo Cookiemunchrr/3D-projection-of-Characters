@@ -4,7 +4,7 @@
 // (sanitizeAgentData), so a damaged or hand-edited file cannot stop her from
 // starting and the renderer cannot store anything else in it.
 const fs = require('node:fs');
-const { AGENT_SAVE_VERSION, MEMORY_LIMITS } = require('../shared/pet-config.cjs');
+const { AGENT_SAVE_VERSION, FACT_SOURCES, MEMORY_LIMITS } = require('../shared/pet-config.cjs');
 const { readJsonFile, writeJsonFile } = require('./json-file.cjs');
 
 const MAX_BYTES = 512 * 1024; // the bounded shape is far smaller; anything bigger is not agent data
@@ -65,7 +65,8 @@ function sanitizeAgentData(data) {
     for (const [key, fact] of factEntries.slice(0, MEMORY_LIMITS.facts)) {
         if (isPlainObject(fact) && key.length <= MEMORY_LIMITS.keyLength) {
             facts[key] = { value: boundedText(fact.value, MEMORY_LIMITS.textLength),
-                at: Number.isFinite(fact.at) ? fact.at : 0 };
+                at: Number.isFinite(fact.at) ? fact.at : 0,
+                source: FACT_SOURCES.includes(fact.source) ? fact.source : 'unknown' };
         }
     }
     return { version: AGENT_SAVE_VERSION, state, memory: { episodes, facts } };

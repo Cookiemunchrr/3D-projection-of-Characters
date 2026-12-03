@@ -14,7 +14,7 @@
     "test": "node scripts/build.mjs && node test/smoke.mjs",
     "pack": "node scripts/build.mjs && node scripts/pack.mjs",
     "test:pack": "node scripts/build.mjs && node test/pack-check.mjs",
-    "test:electron": "node scripts/ensure-electron.mjs && node scripts/build.mjs && node test/electron-smoke.mjs && node test/electron-companion.mjs",
+    "test:electron": "node scripts/ensure-electron.mjs && node scripts/build.mjs && node test/electron-smoke.mjs && node test/electron-companion.mjs && node test/electron-egress.mjs",
     "lint": "eslint .",
     "lint:fix": "eslint --fix .",
     "check": "npm run lint && npm run test:unit && npm test",

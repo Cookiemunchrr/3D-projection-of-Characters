@@ -5,14 +5,55 @@
 import http from 'node:http';
 
 /**
+ * Writes a reply in chunks, counting the bytes sent; stops when the client goes away.
+ *
+ * @param {http.ServerResponse} response The response.
+ * @param {{status?: number, chunk: string | Buffer[], count?: number, intervalMs?: number,
+ *         contentLength?: number, isLeftOpen?: boolean}} stream What to send: one chunk `count` times, or a
+ *         list of chunks in order.
+ * @param {{bytesSent: number}} stats Where to count.
+ */
+function streamReply(response, stream, stats) {
+    const { status = 200, chunk, intervalMs = 1, contentLength, isLeftOpen = false } = stream;
+    const pieces = Array.isArray(chunk) ? chunk : null;
+    const count = pieces ? pieces.length : stream.count;
+    response.writeHead(status, { 'content-type': 'application/json',
+        ...(contentLength !== undefined ? { 'content-length': String(contentLength) } : {}) });
+    let sent = 0;
+    const timer = setInterval(() => {
+        if (response.destroyed) {
+            clearInterval(timer);
+            return;
+        }
+        if (sent >= count) {
+            clearInterval(timer);
+            if (!isLeftOpen) {
+                response.end();
+            }
+            return;
+        }
+        const piece = pieces ? pieces[sent] : chunk;
+        response.write(piece);
+        stats.bytesSent += Buffer.byteLength(piece);
+        sent += 1;
+    }, intervalMs);
+    response.on('close', () => clearInterval(timer));
+}
+
+/**
  * Starts the fake server on a free loopback port.
  *
- * @return {Promise<{url: string, requests: object[], respondWith: Function, close: Function}>} Its address, the
- *         requests it got ({path, headers, body}), a way to set the next replies and a way to stop it.
+ * @return {Promise<{url: string, requests: object[], stats: {bytesSent: number}, respondWith: Function,
+ *         close: Function}>} Its address, the requests it got ({path, headers, body}), how many body bytes it
+ *         streamed, a way to set the next replies and a way to stop it.
  */
 export async function startFakeProvider() {
     const requests = [];
-    // each entry: {status?: number, delayMs?: number, text?: string, stopReason?: string, raw?: string}
+    const stats = { bytesSent: 0 };
+    // each entry: {status?: number, delayMs?: number, text?: string, stopReason?: string, raw?: string,
+    //   redirectTo?: string (a 307 to that address),
+    //   stream?: {status?: number, chunk: string | Buffer[], count?: number, intervalMs?: number,
+    //             contentLength?: number, isLeftOpen?: boolean (never ends the response)}}
     let replies = [];
     let fallbackReply = { text: '{"say": "Hello from the fake provider."}' };
     const sockets = new Set();
@@ -32,6 +73,15 @@ export async function startFakeProvider() {
             const reply = replies.length ? replies.shift() : fallbackReply;
             setTimeout(() => {
                 if (response.destroyed) {
+                    return;
+                }
+                if (reply.redirectTo) {
+                    response.writeHead(307, { location: reply.redirectTo });
+                    response.end();
+                    return;
+                }
+                if (reply.stream) {
+                    streamReply(response, reply.stream, stats);
                     return;
                 }
                 if (reply.status && reply.status !== 200) {
@@ -58,6 +108,7 @@ export async function startFakeProvider() {
     return {
         url: `http://127.0.0.1:${server.address().port}`,
         requests,
+        stats,
         respondWith(...next) {
             replies = next;
         },

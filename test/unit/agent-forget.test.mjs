@@ -126,9 +126,8 @@ describe('forgetting everything', () => {
         const mind = createDeferredMind();
         const created = createAgent({ mind });
         const first = created.agent.handleMessage('my name is Zora');
-        const second = created.agent.handleMessage('forget everything');
-        mind.pending[1]([{ type: 'forget', key: '*' }, { type: 'say', text: 'All gone.' }]);
-        await second;
+        await created.agent.handleMessage('forget everything');
+        assert.equal(mind.pending.length, 1, 'the agent forgets by itself; the mind is not asked');
         mind.pending[0]([{ type: 'remember', key: 'name', value: 'Zora' }, { type: 'say', text: 'Hi Zora' }]);
         assert.deepEqual(await first, []);
         created.runFrames();

@@ -116,6 +116,8 @@ describe('RemoteMind with the Agent', () => {
         assert.equal(agent.memory.getFact('name'), undefined);
     });
 
+    // Mocked body: this checks what the Agent asks of its Body. That the real Body and Bubble then take the
+    // "thinking" line down is checked in speech-lifecycle.test.mjs.
     it('slowReply_showsThinkingThenClearsIt', async () => {
         mock.timers.enable({ apis: ['setTimeout'] });
         const host = createDeferredHost();
@@ -178,9 +180,9 @@ describe('companion flow through the main-process service (fake provider)', () =
 
     after(() => server.close());
 
-    it('chat_localOllama_sheAnswersRemembersAndMoves', async () => {
+    it('chat_agreedOllama_sheAnswersRemembersAndMoves', async () => {
         const settings = { values: { companionMind: 'ollama', ollamaUrl: server.url, ollamaModel: 'llama3.2',
-            anthropicModel: 'claude-opus-5-5', cloudConsent: false } };
+            anthropicModel: 'claude-opus-5-5', remoteConsents: [`ollama ${server.url}`] } };
         const credentials = { isAvailable: () => false, hasKey: () => false, getKey: () => null };
         const service = new CompanionService({ settings, credentials });
         const host = { ask: (request) => service.ask(structuredClone(request)), cancel: (id) => service.cancel(id) };
@@ -193,6 +195,8 @@ describe('companion flow through the main-process service (fake provider)', () =
         assert.deepEqual(body.calls[0], ['act', 'nod'], 'body language by meaning');
         assert.ok(!body.calls.some(([, move]) => move === 'not-a-move'), 'unknown moves are dropped');
         assert.equal(agent.memory.getFact('favorite-ice-cream'), 'pistachio');
+        assert.equal(agent.memory.listFacts().find((fact) => fact.key === 'favorite-ice-cream').source, 'model',
+                'a fact the model wrote is marked as the model\'s');
         const request = server.requests.at(-1);
         assert.equal(request.body.messages.at(-1).content, 'my favorite ice cream is pistachio');
     });

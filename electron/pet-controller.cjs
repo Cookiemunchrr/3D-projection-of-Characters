@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { Tray, dialog, globalShortcut, nativeImage, shell } = require('electron');
 const { COMPANION_MINDS, MODEL_EXTENSIONS, MOTION_EXTENSIONS, MOVE_NAME_PATTERN } = require('../shared/pet-config.cjs');
+const { INFERENCE, grantConsent, hasConsent, revokeConsent } = require('./companion-consent.cjs');
 const { isIdleMotion, isModelFile, isMotionFile } = require('./library.cjs');
 const { buildPetMenu } = require('./menu.cjs');
 
@@ -49,12 +50,14 @@ class PetController {
      *
      * @param {{app: Electron.App, settings: SettingsStore, library: Library, petWindow: PetWindow,
      *         agentStore: AgentStore, assetsDir: string, companion?: CompanionService,
-     *         credentials?: CredentialStore, keyWindow?: KeyWindow}} parts The Electron app, collaborators, the
-     *         folder with tray icons, and her language-model mind: the service, the key store and the key window.
+     *         credentials?: CredentialStore, keyWindow?: KeyWindow, dialogs?: Electron.Dialog}} parts The Electron
+     *         app, collaborators, the folder with tray icons, her language-model mind (the service, the key store
+     *         and the key window), and the dialog module (injectable for tests).
      */
     constructor({ app, settings, library, petWindow, agentStore, assetsDir, companion = null, credentials = null,
-        keyWindow = null }) {
+        keyWindow = null, dialogs = dialog }) {
         this.#app = app;
+        this.#dialogs = dialogs;
         this.agentStore = agentStore;
         this.companion = companion;
         this.credentials = credentials;
@@ -66,6 +69,7 @@ class PetController {
     }
 
     #app;
+    #dialogs; // Electron's dialog module (a fake in tests)
     #assetsDir;
     #tray = null;
     /** Who is on screen, as shown at the top of the menu. */
@@ -166,7 +170,7 @@ class PetController {
     setModel(file) {
         if (file && (!isModelFile(file) || !fs.existsSync(file))) {
             const extensions = MODEL_EXTENSIONS.map((extension) => `.${extension}`).join(', ');
-            dialog.showErrorBox('Desktop Pet', `Not a supported model file:\n${file}\n\nUse ${extensions}.`);
+            this.#dialogs.showErrorBox('Desktop Pet', `Not a supported model file:\n${file}\n\nUse ${extensions}.`);
             return;
         }
         this.settings.values.modelPath = file || '';
@@ -182,7 +186,7 @@ class PetController {
      */
     playMotion(file) {
         if (!file || !isMotionFile(file) || !fs.existsSync(file)) {
-            dialog.showErrorBox('Desktop Pet', `Not a motion file:\n${file}\n\nUse a .vmd (MMD motion).`);
+            this.#dialogs.showErrorBox('Desktop Pet', `Not a motion file:\n${file}\n\nUse a .vmd (MMD motion).`);
             return;
         }
         this.settings.values.motionPath = file;
@@ -210,7 +214,7 @@ class PetController {
      * @return {Promise<void>} Settles once the dialog closes.
      */
     async pickModel() {
-        const result = await dialog.showOpenDialog({
+        const result = await this.#dialogs.showOpenDialog({
             title: 'Choose a model',
             properties: ['openFile'],
             filters: [{ name: '3D character models', extensions: [...MODEL_EXTENSIONS] }],
@@ -226,7 +230,7 @@ class PetController {
      * @return {Promise<void>} Settles once the dialog closes.
      */
     async pickMotion() {
-        const result = await dialog.showOpenDialog({
+        const result = await this.#dialogs.showOpenDialog({
             title: 'Choose a motion',
             properties: ['openFile'],
             filters: [{ name: 'MMD motions', extensions: [...MOTION_EXTENSIONS] }],
@@ -361,7 +365,7 @@ class PetController {
      * @return {Promise<void>} Settles once answered.
      */
     async forgetEverything() {
-        const { response } = await dialog.showMessageBox({
+        const { response } = await this.#dialogs.showMessageBox({
             type: 'question',
             buttons: ['Forget everything', 'Cancel'],
             defaultId: 1,
@@ -373,6 +377,8 @@ class PetController {
         if (response !== 0) {
             return;
         }
+        // a chat on its way to a provider belongs to what is being forgotten: stop it here, not only in the page
+        this.companion.cancelAll();
         this.agentStore.clear();
         this.send({ type: 'agent-reset' });
     }
@@ -380,8 +386,8 @@ class PetController {
     // ---- her language-model mind ------------------------------------------
 
     /**
-     * Switches who writes her replies. A provider that sends chats off this
-     * machine needs the user's agreement first; Claude also needs a key.
+     * Switches who writes her replies. Every provider needs the user's
+     * agreement for its destination first; Claude also needs a key.
      *
      * @param {string} mind A key of COMPANION_MINDS.
      * @return {Promise<void>} Settles once switched (or declined).
@@ -392,15 +398,15 @@ class PetController {
         }
         const values = this.settings.values;
         if (mind === 'anthropic' && !this.credentials.isAvailable()) {
-            dialog.showErrorBox('Desktop Pet', 'Claude needs an API key, and this computer has no system credential '
-                    + 'store to keep it safe in, so it cannot be used here. (On Linux, install and unlock a keyring '
-                    + 'such as GNOME Keyring or KWallet.) Ollama works without a key.');
+            this.#dialogs.showErrorBox('Desktop Pet', 'Claude needs an API key, and this computer has no system '
+                    + 'credential store to keep it safe in, so it cannot be used here. (On Linux, install and '
+                    + 'unlock a keyring such as GNOME Keyring or KWallet.) Ollama works without a key.');
             this.refreshMenu();
             return;
         }
         const previous = values.companionMind;
         values.companionMind = mind;
-        if (this.companion.isRemote() && values.cloudConsent !== true && !(await this.askCloudConsent())) {
+        if (!this.hasCompanionConsent() && !(await this.askCompanionConsent())) {
             values.companionMind = previous;
             this.refreshMenu();
             return;
@@ -415,32 +421,56 @@ class PetController {
     }
 
     /**
-     * Asks whether chats may be sent to a provider off this machine.
+     * Returns whether chats may go to the chosen provider's destination.
      *
-     * @return {Promise<boolean>} Whether the user agreed (remembered in `cloudConsent`).
+     * @return {boolean} True for the offline mind, or when the user agreed to this destination.
      */
-    async askCloudConsent() {
-        const { response } = await dialog.showMessageBox({
+    hasCompanionConsent() {
+        const destination = this.companion.describeDestination();
+        return !destination || !destination.needsConsent
+                || hasConsent(this.settings.values, destination.destination);
+    }
+
+    /**
+     * Asks whether chats may be sent to the chosen provider, naming where they go.
+     *
+     * @return {Promise<boolean>} Whether the user agreed (remembered for this destination only).
+     */
+    async askCompanionConsent() {
+        const destination = this.companion.describeDestination();
+        if (!destination) {
+            return true;
+        }
+        const where = destination.inference === INFERENCE.REMOTE
+            ? `${destination.label} runs the model on its own servers.`
+            : `This app cannot check where ${destination.label} runs the model${destination.endpoint === 'loopback'
+                ? ' even though it is on this computer' : ''}: it may answer itself or pass your chats on to a `
+                    + 'cloud service (Ollama\'s cloud models do).';
+        const { response } = await this.#dialogs.showMessageBox({
             type: 'question',
             buttons: ['Allow', 'Cancel'],
             defaultId: 1,
             cancelId: 1,
-            message: 'Send your chats with her to a language model outside this computer?',
-            detail: 'Each time you talk to her, the provider receives your message, her last few lines of '
+            message: `Send your chats with her to ${destination.label} at ${destination.url}?`,
+            detail: `${where} Each time you talk to her it receives your message, her last few lines of `
                     + 'conversation, the facts she remembers about you and how she feels. Nothing is sent '
-                    + 'until you agree. You can take this back any time under "Her mind".',
+                    + 'until you agree, and this agreement covers this address only. You can take it back '
+                    + 'any time under "Her mind".',
         });
         const isAllowed = response === 0;
-        this.settings.values.cloudConsent = isAllowed;
-        this.settings.save();
+        if (isAllowed) {
+            grantConsent(this.settings.values, destination.destination);
+            this.settings.save();
+        }
         return isAllowed;
     }
 
-    /** Takes back the agreement to send chats off this machine; a remote mind goes back to offline. */
-    revokeCloudConsent() {
-        this.settings.values.cloudConsent = false;
+    /** Takes back the agreement for the chosen provider's destination; her mind goes back to offline. */
+    revokeCompanionConsent() {
+        const destination = this.companion.describeDestination();
         this.companion.cancelAll();
-        if (this.companion.isRemote()) {
+        if (destination) {
+            revokeConsent(this.settings.values, destination.destination);
             this.settings.values.companionMind = 'scripted';
             this.#sendSettings();
         }
@@ -451,7 +481,7 @@ class PetController {
     /** Opens the window that asks for an Anthropic API key. */
     openKeyEntry() {
         if (!this.credentials.isAvailable()) {
-            dialog.showErrorBox('Desktop Pet', 'This computer has no system credential store, so an API key '
+            this.#dialogs.showErrorBox('Desktop Pet', 'This computer has no system credential store, so an API key '
                     + 'cannot be kept safely and is not saved.');
             return;
         }

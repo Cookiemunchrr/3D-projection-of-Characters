@@ -19,8 +19,8 @@ log when done.
   whose replies come from offline rules, a local Ollama model or Claude
   (opt-in). The model paths are verified against a fake provider only.
 - **Runtime:** Electron 45.3.4 (supported; was 33.x until 2026-12-03).
-- **Checks:** see the 2026-12-03 (P2–P4) log entry for the latest run and
-  exactly what was and was not verified. CI (Ubuntu 24.04 / Node 22) checks
+- **Checks:** see the 2026-12-03 (review-fix round 2) log entry for the
+  latest run and exactly what was and was not verified. CI (Ubuntu 24.04 / Node 22) checks
   every push to PR #1. `npm run test:pack` refuses to package while a module
   the app needs is untracked (by design), so it must run after a commit.
 
@@ -34,12 +34,28 @@ log when done.
   First live check: a real key, `companionMind: anthropic`, one message.
 - [ ] Ollama's address and both model names can only be changed in
   `settings.json`; the menu offers the provider, key and consent only.
-- [ ] The API-key window (`electron/key-window.cjs`) and the consent dialog
-  are not driven by any automated test (the Electron test would have to
-  touch the real Keychain); the store and the service are unit-tested with a
-  fake `safeStorage`.
-- [ ] Replies are not streamed and there is no spending cap beyond one
-  request at a time, `max_tokens` 2048 and a 30 s timeout.
+- [ ] The API-key window (`electron/key-window.cjs`) is not driven by any
+  automated test (the Electron test would have to touch the real Keychain);
+  the store and the service are unit-tested with a fake `safeStorage`, and
+  the consent dialogs through `PetController` with fake dialogs.
+- [ ] Replies are not streamed. Request caps (6 a minute, 200 a day) are kept
+  in memory and start over when the app restarts; there is no money-based
+  budget.
+- [ ] **Windows was not run.** The pet:// UNC / device-path refusal is tested
+  with Windows path rules (`path.win32`) on macOS only; the real app on real
+  Windows has never been started.
+- [ ] The egress test observes UDP and TCP to loopback listeners only. DNS
+  lookups (for example `<link rel=dns-prefetch>`) and WebRTC's mDNS multicast
+  are not observed; with non-proxied UDP disabled WebRTC gathers no host
+  candidates (so it should send no mDNS), and every page connection goes to
+  the refusing proxy, which resolves nothing, but neither is measured.
+- [ ] Remembered facts can still sway a model: the `<pet_memory>` block keeps
+  them from breaking the prompt's structure and marks who wrote each, which
+  is not a defence against what a note says.
+- [ ] Measuring a `.vmd` still runs on the page's thread (it needs the
+  model's skeleton); it is capped at 3000 samples and files are checked
+  first, but a very large legitimate file (up to 96 MB) still parses
+  synchronously when its bytes arrive.
 
 - [ ] **`npm audit`: cross-spawn 7.0.6 (critical, Windows-only command
   injection when spawning .bat files).** Dev-only (eslint,
@@ -90,9 +106,15 @@ polish or style cleanup this round; keep `contextIsolation`, `sandbox` on and
 - [x] P2.5 stale motion loads, P2.6 second launch, P2.7 speech lifecycle,
   P2.8 favorite key, P3 minimal companion, P4 fixtures / honest docs /
   licensing (see the 2026-12-03 P2–P4 log).
-- [ ] **Commit P2–P4**, then `npm run test:pack` (blocked until the new
-  `electron/companion-*.cjs`, `credential-store.cjs`, `key-*` files are
-  tracked) and let CI run the new Electron companion test on Linux.
+- [x] Commit P2–P4 (9b1e62f), `npm run test:pack` on it, CI on it: all done
+  2026-12-03 (CI success on 9b1e62f).
+- [x] Review-fix round 2 (P1 renderer egress / consent per destination /
+  typed forget; P2 bounded VMD work, request ids, bounded replies, motion
+  audio; P3 licence, json-file, tests and claims; memory prompt boundary;
+  Windows paths): see the round 2 log entry. **Not committed** (the user
+  asked for no commit); `npm run test:pack` must run after the commit
+  (the new `electron/network-guard.cjs` and `companion-consent.cjs` are
+  untracked until then).
 - [ ] **First live provider check** (see *Known issues*): one real Ollama
   model, then one Anthropic call with the user's own key.
 - [ ] Menu fields for the Ollama address / model names; a "what she sends"
@@ -157,9 +179,30 @@ standard.
 - **2026-12-03 — Default cloud model `claude-opus-5-5`, effort `low`.** The
   user picks a cheaper model (`claude-haiku-5-5`) in `settings.json`; cost is
   their decision. Ask the user before changing the default.
-- **2026-12-03 — Nothing leaves the machine without `cloudConsent`.** It is a
-  private setting the renderer can neither read nor write; only the menu's
-  dialog sets it. An Ollama server that is not on loopback counts as remote.
+- **2026-12-03 (round 2) — Consent per destination; no provider is local
+  inference.** Replaces the single `cloudConsent` switch (dropped on load,
+  not migrated: it was given for "off this computer" and cannot be mapped to
+  a destination). A loopback address only says where the endpoint is;
+  Ollama may forward to cloud models and anything can listen on loopback, so
+  an Ollama server needs an agreement too. Agreements are stored in the
+  private `remoteConsents` list; policy in `electron/companion-consent.cjs`.
+- **2026-12-03 (round 2) — The renderer's network is closed for the whole
+  session, in layers.** CSP alone does not stop WebRTC (measured: STUN / ICE
+  UDP and TURN / ICE-TCP left the page). WebRTC policy
+  `disable_non_proxied_udp` + a refusing loopback proxy for everything
+  (`<-loopback>`) + `webRequest` cancel + permissions refused; both of the
+  first two were shown necessary. Checked by observing traffic, not flags.
+- **2026-12-03 (round 2) — Privacy commands are handled by the agent, not a
+  mind.** "Forget everything" must work whatever mind is in charge and must
+  never be sent to a provider.
+- **2026-12-03 (round 2) — Untrusted `.vmd` checked before parsing; no
+  worker.** Measuring needs the live skeleton, so a worker would mean a
+  second copy of the model; instead the file size, counts, length (≤ 20 min)
+  and numbers are checked in one pass and measuring is capped at 3000
+  samples.
+- **2026-12-03 (round 2) — Request caps instead of a money budget.** 6 a
+  minute, 200 a day, in memory. The app does not know prices, so a money cap
+  would be a guess; counts are exact.
 - **2026-12-03 — No plaintext fallback for keys.** Without an OS credential
   store (including Linux's `basic_text` backend) the key is refused with an
   explicit message; Ollama keeps working.
@@ -236,6 +279,74 @@ standard.
   Electron can require it; esbuild bundles it for the renderer).
 
 ## Log
+
+### 2026-12-03 (review-fix round 2, committed, not pushed)
+
+- **P1.1 renderer egress:** WebRTC reached the network from the pet page
+  (CSP does not cover it): STUN over UDP and TURN / ICE over TCP left the
+  renderer. `electron/network-guard.cjs` now applies three layers to every
+  window: WebRTC policy `disable_non_proxied_udp`, a session proxy pointing
+  at an app-owned port that refuses every connection (loopback is not
+  bypassed), and `webRequest` cancelling http(s)/ws(s); all permission
+  requests are denied. `main.cjs` exits if the guard cannot start.
+  Regression: `test/electron-egress.mjs` in real Electron (part of
+  `npm run test:electron`) tries 18 ways out, from the pet page and a
+  CSP-less page in the same session, against loopback UDP/TCP listeners,
+  and asserts that WebRTC actually started. Mutation runs: without the
+  policy UDP leaks, without the proxy TURN/ICE-TCP leaks.
+- **P1.2 consent per destination:** loopback Ollama was exempt from consent,
+  but a loopback URL says nothing about where inference runs (it can be a
+  proxy or tunnel). `electron/companion-consent.cjs` keys consent by
+  `"<provider> <origin+path>"`; providers declare `endpoint` and `inference`
+  (`INFERENCE_WITHOUT_CONSENT` is empty). The setting is `remoteConsents`
+  (≤ 20 validated entries); the old single `cloudConsent` is dropped on load
+  (conservative: one more question, never a silent send). The dialog names
+  the URL; the menu has "Allow sending chats to …" to revoke, which cancels
+  in-flight requests. README rewritten to match.
+- **P1.3 typed forget:** "forget everything" was a ScriptedMind rule, so with
+  RemoteMind the request went to the model. `Agent.handleMessage` now
+  handles it before any mind (`agent/privacy-commands.js`), cancels the
+  outstanding reply, wipes memory and saves; `PetController.forgetEverything`
+  cancels the companion before clearing. Tests with the scripted mind, a spy
+  mind, RemoteMind and the real `CompanionService` + fake server.
+- **P2.4 VMD:** `vmd-check.js` reads `.vmd` files with a byte cap (stream
+  cancelled past 96 MiB) and validates counts against remaining bytes, frame
+  numbers (≤ 20 min), finite / bounded floats, before three.js parses them;
+  duration measuring is capped at 3000 samples; a superseded load skips
+  parsing. Still on the main thread (bounded; worker deferred, Known issues).
+- **P2.5 request ids:** duplicate active ids are refused; a finished request
+  deletes its own entry only. **P2.6 provider bodies:** 256 KB cap
+  (content-length precheck, reader cancelled), error bodies discarded unread,
+  redirects refused, envelopes validated; in-memory caps 6 / min and
+  200 / day (`budget` → "busy" line). **P2.7 dance audio:** `MotionDirector`
+  derives the soundtrack from one rule and `suspend()`s on hide / pause.
+- **P3.8** LICENSE scope (code only). **P3.9** `json-file.cjs` counts UTF-8
+  bytes and cleanup never throws. **P3.10** tests now prove what they claim:
+  rename / cleanup failure injection, a rejecting loader, real thinking-line
+  cleanup including cancellation (bubble `kind` + `hideIfShowing`), lines
+  saved after the save timer, mocked vs live coverage stated in test
+  headers; AGENT_DESIGN no longer claims a token budget the code lacks.
+- **Investigations:** memory facts carry provenance (`rules` / `model` /
+  `unknown`) and go to the model as a delimited block of JSON lines with the
+  prompt saying it is data; this limits, not solves, injection (Known
+  issues). `protocol.cjs` refused-path check (`isUnsafeRequestPath`) for UNC,
+  device namespace, drive-relative, ADS and reserved names, verified with
+  `path.win32` semantics only: **not run on real Windows**.
+- `test/pack-check.mjs` stops after a refused pack instead of failing again
+  on an undefined path.
+- **Fail-first (new tests on 9b1e62f):** privacy-forget 3 of 4 failed,
+  speech-lifecycle 3 new failed, persistence 5, companion-service 18,
+  motion-audio 6 of 7, controller-privacy 5 of 5, protocol-paths 16 of 17
+  (the 17th shows the old path resolution produced UNC / device paths);
+  vmd-limits could not load (module new). Some of those fail because the
+  API is new (injectable dialogs, exported helpers) rather than by
+  assertion; the privacy, speech, json-file and body-limit failures are
+  assertion-level.
+- **Checks (macOS arm64, Electron 45.3.4):** lint clean; unit 202/202;
+  `npm test` passed; `PET_HIDDEN=1 npm run test:electron` passed (smoke,
+  companion, egress). `npm run test:pack` passed (33 checks, no sentinel
+  leaked) on the round-2 commit in this checkout (committed at the user's
+  request; not pushed). Not run: real Windows, any live provider, CI.
 
 ### 2026-12-03 (review-fix round, P1 commit, P2–P4)
 

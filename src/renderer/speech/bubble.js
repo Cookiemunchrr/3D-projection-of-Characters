@@ -30,6 +30,7 @@ export class Bubble {
     #timer = null;
     #speechEndsAt = 0;
     #heldUntil = 0; // a reply line stays up, uncovered, until then
+    #shownKind = null; // what kind of line is up ('thinking', …), or null
 
     /**
      * Returns whether a held line (part of a reply) is still up for reading.
@@ -60,8 +61,9 @@ export class Bubble {
      * by lines that are not held themselves until its time is over.
      *
      * @param {string} text What she says.
-     * @param {{tag?: string, ms?: number, force?: boolean, hold?: boolean}} options A tag chip before the text,
-     *         how long to show it, whether to show it even when bubbles are turned off, and whether to hold it.
+     * @param {{tag?: string, ms?: number, force?: boolean, hold?: boolean, kind?: string}} options A tag chip
+     *         before the text, how long to show it, whether to show it even when bubbles are turned off, whether
+     *         to hold it, and what kind of line it is (so it can be taken down by kind, see hideIfShowing).
      * @return {boolean} Whether the line was shown.
      */
     say(text, options = {}) {
@@ -87,7 +89,22 @@ export class Bubble {
             ? now + Math.min(MAX_SPEECH_MS, text.length * SPEECH_MS_PER_CHARACTER)
             : 0;
         this.#heldUntil = options.hold ? now + ms : 0;
+        this.#shownKind = options.kind || null;
         this.#timer = setTimeout(() => this.hide(), ms);
+        return true;
+    }
+
+    /**
+     * Hides the bubble if the line up is of `kind`; any other line stays.
+     *
+     * @param {string} kind A line kind given to say().
+     * @return {boolean} Whether a line was taken down.
+     */
+    hideIfShowing(kind) {
+        if (this.#shownKind !== kind) {
+            return false;
+        }
+        this.hide();
         return true;
     }
 
@@ -96,6 +113,7 @@ export class Bubble {
         clearTimeout(this.#timer);
         this.#speechEndsAt = 0;
         this.#heldUntil = 0;
+        this.#shownKind = null;
         this.#element.classList.remove('show');
         this.#timer = setTimeout(() => {
             this.#element.hidden = true;

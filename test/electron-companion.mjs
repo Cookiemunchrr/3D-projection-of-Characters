@@ -2,7 +2,8 @@
 // Ollama server on this machine: she sends a chat through the main process,
 // answers in a speech bubble, remembers what she was told, and another page
 // cannot use the companion channel. Throwaway profile; no real provider, key
-// or keychain is touched (a loopback Ollama needs neither key nor consent).
+// or keychain is touched. Ollama needs no key; the profile carries the user's
+// agreement for the fake server's address only (consent is per destination).
 //   PET_HIDDEN=1 node test/electron-companion.mjs        (macOS)
 //   xvfb-run -a node test/electron-companion.mjs         (Linux)
 import { createRequire } from 'node:module';
@@ -23,6 +24,7 @@ provider.setDefaultReply({ text: JSON.stringify({ say: REPLY, express: 'greet',
 const profile = await mkdtemp(join(tmpdir(), 'pet-companion-'));
 await writeFile(join(profile, 'settings.json'), JSON.stringify({
     modelPath: '', companionMind: 'ollama', ollamaUrl: provider.url, ollamaModel: 'fake-model',
+    remoteConsents: [`ollama ${provider.url}`],
 }));
 
 const app = await electron.launch({

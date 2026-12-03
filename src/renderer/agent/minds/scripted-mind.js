@@ -54,6 +54,11 @@ export class ScriptedMind extends Mind {
         return 'scripted';
     }
 
+    /** {@inheritDoc} */
+    get factSource() {
+        return 'rules';
+    }
+
     /**
      * Returns the intents for a message, from the first rule that matches.
      *
@@ -68,7 +73,6 @@ export class ScriptedMind extends Mind {
         const rules = [
             () => this.#learnName(message, context),
             () => this.#learnFavorite(message, context),
-            () => this.#forget(lower, context),
             () => this.#remember(message, context),
             () => this.#recall(lower, context, name),
             () => this.#answerFeelings(lower, context),
@@ -156,17 +160,6 @@ export class ScriptedMind extends Mind {
             { type: 'remember', key, value: note },
             { type: 'express', meaning: 'agree' },
             { type: 'say', text: context.speak('chatRemembered') },
-        ];
-    }
-
-    #forget(lower, context) {
-        if (!/\bforget (everything|all|about me)\b/.test(lower)) {
-            return null;
-        }
-        return [
-            { type: 'forget', key: '*' },
-            { type: 'express', meaning: 'unsure' },
-            { type: 'say', text: context.speak('chatForgot') },
         ];
     }
 

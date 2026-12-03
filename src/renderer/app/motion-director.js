@@ -46,6 +46,8 @@ export class MotionDirector {
     #danceInfo = null;
     #danceToken = 0;
     #soundtrack = null;
+    #isSoundtrackOn = false; // whether this director last told the soundtrack to play
+    #isSuspended = false; // the window is hidden: no music, whatever the dance is doing
     #isPlaying = false;
     #playingSlot = null; // 'dance' | 'clip' | null
     #isDanceWithSound = false;
@@ -61,6 +63,11 @@ export class MotionDirector {
     /** What the idle clip lined up next needs, or null. */
     get clipInfo() {
         return this.#clipInfo;
+    }
+
+    /** Whether the director is suspended (the pet is hidden): the soundtrack stays silent until resumed. */
+    get isSuspended() {
+        return this.#isSuspended;
     }
 
     /** Whether a dance or an idle clip is playing now. */
@@ -85,8 +92,29 @@ export class MotionDirector {
         this.#idleSpecs = Array.isArray(idleSpecs) ? idleSpecs : [];
     }
 
+    /**
+     * Silences the soundtrack while the pet is hidden. The page stops drawing
+     * frames then, so the music cannot wait for the next update() to stop.
+     */
+    suspend() {
+        this.#isSuspended = true;
+        this.#syncSoundtrack();
+    }
+
+    /** Lets the soundtrack play again once the pet is shown; it picks up where the dance is. */
+    resume() {
+        this.#isSuspended = false;
+        this.#syncSoundtrack();
+    }
+
+    /** Stops the soundtrack for good and lets go of it (the app is closing). */
+    dispose() {
+        this.#releaseSoundtrack();
+    }
+
     /** Forgets motions loaded for the previous model; call when the avatar changes. */
     resetForNewAvatar() {
+        this.#releaseSoundtrack(); // the old model's dance music must not play over the next one
         this.#danceInfo = null;
         this.#clipInfo = null;
         this.#brain.danceDuration = 0;
@@ -125,10 +153,7 @@ export class MotionDirector {
     async setDance(spec, shouldPlay) {
         const token = ++this.#danceToken;
         this.#danceSpec = spec;
-        if (this.#soundtrack) {
-            this.#soundtrack.pause();
-            this.#soundtrack = null;
-        }
+        this.#releaseSoundtrack();
         const avatar = this.#getAvatar();
         if (!spec) {
             this.#danceInfo = null;
@@ -159,6 +184,7 @@ export class MotionDirector {
                 this.#soundtrack = new Audio(spec.audio);
                 this.#soundtrack.preload = 'auto';
                 this.#soundtrack.volume = SOUNDTRACK_VOLUME;
+                this.#isSoundtrackOn = false;
             }
             if (shouldPlay) {
                 this.#startDance();
@@ -248,7 +274,6 @@ export class MotionDirector {
             this.#isPlaying = hasMotion;
             this.#playingSlot = hasMotion ? slot : null;
             this.#onExtentChanged();
-            this.#updateSoundtrackPlayback();
             if (!this.#isPlaying || this.#playingSlot !== 'dance') {
                 this.#isDanceWithSound = false;
             }
@@ -256,37 +281,48 @@ export class MotionDirector {
                 this.queueIdleClip();
             }
         }
-        this.#keepSoundtrackInSync();
+        this.#syncSoundtrack();
         if (avatar.setMotionTime) {
             avatar.setMotionTime(this.#isPlaying ? brain.stateTime : -1, this.#playingSlot || 'dance');
         }
     }
 
-    #updateSoundtrackPlayback() {
+    // One rule decides the music every frame (and on suspend / resume): it plays
+    // while a dance asked for with sound is playing, sound is on and the pet is
+    // shown. It starts and stops only when that answer changes, at the dance's
+    // own time, and the animation clock stays the master if the two drift.
+    #syncSoundtrack() {
         const soundtrack = this.#soundtrack;
         if (!soundtrack) {
             return;
         }
-        const isSoundOn = this.#getSettings().motionSound !== false;
-        if (this.#isPlaying && this.#playingSlot === 'dance' && this.#isDanceWithSound && isSoundOn) {
-            soundtrack.currentTime = 0;
-            soundtrack.play().catch(() => {});
-        } else {
-            soundtrack.pause();
+        const shouldPlay = !this.#isSuspended && this.#isPlaying && this.#playingSlot === 'dance'
+                && this.#isDanceWithSound && this.#getSettings().motionSound !== false;
+        const time = this.#brain.stateTime;
+        const isWithinTrack = !(time >= soundtrack.duration); // duration is NaN until the file is read
+        if (shouldPlay !== this.#isSoundtrackOn) {
+            this.#isSoundtrackOn = shouldPlay;
+            if (shouldPlay && isWithinTrack) {
+                soundtrack.currentTime = time;
+                soundtrack.play().catch(() => {});
+            } else {
+                soundtrack.pause();
+            }
+            return;
+        }
+        if (shouldPlay && !soundtrack.paused && isWithinTrack
+            && Math.abs(soundtrack.currentTime - time) > SOUNDTRACK_DRIFT_SECONDS) {
+            soundtrack.currentTime = time;
         }
     }
 
-    // The animation clock is the master; pull the music back if it drifts.
-    #keepSoundtrackInSync() {
-        const soundtrack = this.#soundtrack;
-        if (!this.#isPlaying || this.#playingSlot !== 'dance' || !soundtrack || soundtrack.paused) {
-            return;
+    #releaseSoundtrack() {
+        if (this.#soundtrack) {
+            this.#soundtrack.pause();
+            this.#soundtrack.removeAttribute('src'); // let the media element drop the file
+            this.#soundtrack.load();
+            this.#soundtrack = null;
         }
-        const time = this.#brain.stateTime;
-        if (this.#getSettings().motionSound === false) {
-            soundtrack.pause();
-        } else if (Math.abs(soundtrack.currentTime - time) > SOUNDTRACK_DRIFT_SECONDS && time < soundtrack.duration) {
-            soundtrack.currentTime = time;
-        }
+        this.#isSoundtrackOn = false;
     }
 }

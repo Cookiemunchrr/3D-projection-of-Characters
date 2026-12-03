@@ -281,7 +281,7 @@ export class MMDAvatar extends Avatar {
             restPose: this.restPose,
             applyGrants: () => this.#grants.update(),
             legs: this.#legs,
-        });
+        }, { isWanted: () => !this.#isDisposed && request === this.#loadRequests.get(slot) });
         if (this.#isDisposed) {
             motion.dispose();
             throw new Error('the model was replaced while the motion was loading');

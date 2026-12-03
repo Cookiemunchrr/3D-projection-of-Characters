@@ -38,22 +38,24 @@ const DEFAULT_SETTINGS = Object.freeze({
     position: null,
     chatShortcut: CHAT_SHORTCUT, // global key that opens / closes the chat box; '' turns it off
     companionMind: 'scripted', // who writes her replies: a key of COMPANION_MINDS
-    ollamaUrl: 'http://127.0.0.1:11434', // Ollama server; anything but this machine counts as remote
+    ollamaUrl: 'http://127.0.0.1:11434', // Ollama server (needs consent like any provider: it may forward chats)
     ollamaModel: 'llama3.2',
     anthropicModel: 'claude-opus-5-5',
-    cloudConsent: false, // the user agreed to send chats to a remote provider (set only from the menu)
+    // destinations ("ollama http://127.0.0.1:11434") the user agreed to send chats to, set only from the menu;
+    // replaces the old single `cloudConsent` switch, which is dropped on load (see companion-consent.cjs)
+    remoteConsents: [],
 });
 
-/** Who can write her replies: offline rules, a local Ollama model, or Claude in the cloud. */
+/** Who can write her replies: offline rules, a model through an Ollama server, or Claude in the cloud. */
 const COMPANION_MINDS = Object.freeze({
     scripted: 'Offline (built-in rules)',
-    ollama: 'Ollama (local model)',
+    ollama: 'Ollama server (asks before sending)',
     anthropic: 'Claude (Anthropic, cloud)',
 });
 
 /** Settings that stay in the main process (paths, window position, provider details, consent). */
 const PRIVATE_SETTING_KEYS = Object.freeze(['modelPath', 'modelHalfWidth', 'motionPath', 'position', 'chatShortcut',
-    'ollamaUrl', 'ollamaModel', 'anthropicModel', 'cloudConsent']);
+    'ollamaUrl', 'ollamaModel', 'anthropicModel', 'remoteConsents']);
 
 const MODEL_EXTENSIONS = Object.freeze(['pmx', 'pmd', 'vrm', 'glb', 'gltf']);
 const MOTION_EXTENSIONS = Object.freeze(['vmd']);
@@ -66,6 +68,13 @@ const MODEL_DATA_EXTENSIONS = Object.freeze(['bin']);
 
 /** Bounds on what the agent remembers; the renderer and the main process (agent.json) both enforce them. */
 const MEMORY_LIMITS = Object.freeze({ episodes: 200, facts: 100, textLength: 500, keyLength: 40 });
+/**
+ * Who wrote a remembered fact: the offline rules (copied from the user's own
+ * words), a language model (its reading of the conversation), or unknown
+ * (saved before facts carried their source). Sent along with each fact so a
+ * model knows which notes it wrote itself.
+ */
+const FACT_SOURCES = Object.freeze(['rules', 'model', 'unknown']);
 /** agent.json format version. */
 const AGENT_SAVE_VERSION = 1;
 
@@ -107,6 +116,7 @@ module.exports = {
     MODEL_DATA_EXTENSIONS,
     MOVE_NAME_PATTERN,
     MEMORY_LIMITS,
+    FACT_SOURCES,
     AGENT_SAVE_VERSION,
     computeWindowSize,
 };

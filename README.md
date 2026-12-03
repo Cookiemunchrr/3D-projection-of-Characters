@@ -125,26 +125,54 @@ shortcut and the pet logs a warning.
 
 **Her mind** in the menu chooses who writes her replies:
 
-| Choice | What happens | Leaves your computer? |
+| Choice | What happens | Asks before sending? |
 | --- | --- | --- |
-| Offline (built-in rules) — the default | Pattern rules in her own voice | No |
-| Ollama (local model) | The main process asks the [Ollama](https://ollama.com) server at `ollamaUrl` (default `http://127.0.0.1:11434`, model `ollamaModel`, default `llama3.2`) | Not while `ollamaUrl` is this machine; any other address counts as remote and needs your OK |
-| Claude (Anthropic, cloud) | The main process calls the Anthropic Messages API with `anthropicModel` (default `claude-opus-5-5`; a cheaper model such as `claude-haiku-5-5` can be set in `settings.json`) | Yes — only after you agree in a dialog, and only with a key |
+| Offline (built-in rules) — the default | Pattern rules in her own voice; nothing is sent anywhere | — |
+| Ollama server | The main process asks the [Ollama](https://ollama.com) server at `ollamaUrl` (default `http://127.0.0.1:11434`, model `ollamaModel`, default `llama3.2`) | Yes, for that address — even on this computer (see below) |
+| Claude (Anthropic, cloud) | The main process calls the Anthropic Messages API with `anthropicModel` (default `claude-opus-5-5`; a cheaper model such as `claude-haiku-5-5` can be set in `settings.json`) | Yes, and it needs a key |
 
-Before anything is sent off your computer she asks, once, and says what goes:
+**Where the trust boundary is.** Only the offline rules are local by
+construction. The app can tell where a model *server* is (a loopback address
+is on this computer) but not where it *runs the model*: Ollama can pass a chat
+on to a cloud model (its `-cloud` models do), and any program can listen on
+`127.0.0.1`. So no provider is treated as local inference, and every
+destination — a provider at one address — needs its own agreement. Before the
+first chat to a destination she asks, naming the address, and says what goes:
 your message, her last few lines of conversation, the facts she remembers about
-you and how she feels. **Allow sending chats off this computer** in the same
-menu takes that back. The Anthropic API key is entered in a small window
+you and how she feels. The agreement covers that address only; changing
+`ollamaUrl` or switching to Claude asks again. **Allow sending chats to …** in
+the same menu takes it back for the current destination and returns her to
+offline. (An agreement given with the old single "off this computer" switch
+is not carried over: she asks again.)
+
+The Anthropic API key is entered in a small window
 (**Set Anthropic API key…**) and encrypted with your system's credential store
 (Keychain, Windows DPAPI, or a Linux keyring through Electron's `safeStorage`);
 if there is no such store the key is refused rather than saved in plain text.
-The page that draws her never sees the key and cannot reach the network.
+The page that draws her never sees the key and cannot reach the network: its
+content-security policy blocks fetch and friends, and because that does not
+stop WebRTC, the app also closes the whole session (WebRTC may not use UDP,
+every connection goes to a proxy that refuses it, and network requests and
+permission prompts are refused); `npm run test:electron` checks this by
+counting what actually arrives at loopback listeners.
 
-A new message cancels a reply she is still waiting for, "forget everything"
-cancels it too, a reply takes at most 30 seconds, and she shows a thinking
-look meanwhile. If the model cannot answer she says why (no key, not
-reachable, too slow…). Bored remarks and reactions stay offline either way.
-Ollama's address and both model names are edited in `settings.json` for now.
+A new message cancels a reply she is still waiting for, a reply takes at most
+30 seconds and is read only up to 256 KB, and she shows a thinking look
+meanwhile. Typing "forget everything" (or "forget about me") is carried out
+by the app itself, never sent to a model: the reply in progress is cancelled,
+waiting lines are dropped, the cleared memory is saved at once and she says so.
+To bound cost, at most 6 requests a minute and 200 a day are sent (counted
+since the app started; not saved across restarts), with replies capped at
+2048 tokens. If the model cannot answer she says why (no key, not reachable,
+too slow, too many questions…). Bored remarks and reactions stay offline
+either way. Ollama's address and both model names are edited in
+`settings.json` for now.
+
+What she remembers is sent as notes in a marked data block, each with who
+wrote it (her offline rules, from your words, or the model's own reading).
+That keeps a note from breaking out of the block; it does not stop a model
+from being swayed by what a note says, so treat a model's notes as its
+guesses.
 
 Status: the language-model paths are tested against a fake provider server
 (unit tests and the Electron test); no test calls a real provider. See
@@ -226,7 +254,8 @@ model-load fallback. Set `PET_FIXTURES=/path/with/models` to also load every
 model in that folder, and `PET_MOTION=<path inside it>.vmd` to dance each MMD
 model to that motion — that also checks the legs never pass through each other
 and do not snap when a dance starts. `npm run test:electron` drives the real
-Electron window (and, against a fake Ollama server, the companion flow). If
+Electron window, the companion flow against a fake Ollama server, and the
+renderer's network isolation (WebRTC included) against loopback listeners. If
 Playwright's own Chromium is not installed
 (`npx playwright install chromium`), point `PET_CHROMIUM` at any Chromium binary.
 
@@ -255,8 +284,10 @@ electron/                 main process
   menu.cjs                tray + right-click menu
   library.cjs             model / motion discovery, specs for the renderer
   protocol.cjs            pet:// (bundled renderer + allowed model folders)
-  companion-service.cjs   her language-model mind: one request at a time, timeout, consent
-  companion-providers.cjs Anthropic Messages API and Ollama adapters, prompt, reply parsing
+  network-guard.cjs       keeps every page off the network (WebRTC included)
+  companion-service.cjs   her language-model mind: one request at a time, timeout, caps
+  companion-consent.cjs   the consent policy: per-destination agreements, endpoint vs. inference
+  companion-providers.cjs Anthropic Messages API and Ollama adapters, prompt, bounded replies
   credential-store.cjs    API keys encrypted with safeStorage; key-window.cjs asks for one
   settings-store.cjs  agent-store.cjs (agent.json)  ipc.cjs  preload.cjs
 src/renderer/
